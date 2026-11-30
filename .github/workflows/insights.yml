@@ -1,0 +1,54 @@
+name: insights
+# 매일 09:10 KST 성과 수집(24h·72h·7일 스냅샷) + 보고서 + 공개 미디어 정리. 게시하지 않는다 (읽기 전용 API).
+on:
+  schedule:
+    - cron: "10 0 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: issueflow-state
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+      STATE_DB_KEY: ${{ secrets.STATE_DB_KEY }}
+      THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+      THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
+      ISSUEFLOW_MEDIA_HOST: ${{ vars.ISSUEFLOW_MEDIA_HOST || 'github_pages' }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: state·gh-pages 브랜치
+        run: |
+          git fetch origin state gh-pages || true
+          if git rev-parse --verify origin/state >/dev/null 2>&1; then git worktree add .state origin/state; else echo "state 없음"; mkdir -p .state; fi
+          if git rev-parse --verify origin/gh-pages >/dev/null 2>&1; then git worktree add -B gh-pages .pages origin/gh-pages; fi
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 복원
+        run: |
+          python -m app.main init
+          python -m app.main state restore --dir .state
+      - name: 성과 수집
+        if: env.THREADS_ACCESS_TOKEN != ''
+        run: python -m app.main analytics sync
+      - name: 보고서
+        run: python -m app.main analytics report
+      - name: 공개 미디어 정리 (보관 기간 지난 것)
+        continue-on-error: true
+        run: python -m app.main cleanup
+      - name: 저장
+        if: always() && env.STATE_DB_KEY != ''
+        run: |
+          [ -d .state/.git ] || [ -f .state/.git ] || { echo "state 워크트리 없음 → 저장 생략"; exit 0; }
+          python -m app.main state save --dir .state
+          bash scripts/state_commit.sh "insights: $(date -u +%FT%TZ)"

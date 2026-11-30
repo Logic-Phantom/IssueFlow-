@@ -1,0 +1,154 @@
+# IssueFlow 기본 설정. 문서와 다르면 이 파일이 기준이다. 수치는 코드에 하드코딩하지 않는다.
+# 환경변수 덮어쓰기: THREADS_PUBLISH_ENABLED, ISSUEFLOW_MEDIA_HOST, ISSUEFLOW_DATA_DIR, ISSUEFLOW_OUTPUT_DIR
+
+app:
+  name: IssueFlow
+  timezone: Asia/Seoul
+  concept: "누구나 당연하다고 생각했던 현실에 질문을 던진다."
+
+cost:
+  allow_paid_api: false
+  allow_paid_llm: false
+  allow_paid_image_generation: false
+  allow_paid_video_generation: false
+  allow_auto_billing: false
+  stop_on_quota_exceeded: true
+
+gemini:
+  enabled: true                 # GEMINI_API_KEY가 없으면 자동으로 오프라인 작성기로 동작
+  model: gemini-2.5-flash       # 무료 티어 모델. 유료 모델 대체(fallback) 없음
+  max_calls_per_run: 3          # 주제 아이디어 1 + 작성 1 + 수정 1
+  max_calls_per_day: 15         # 실측 무료 RPD(20)보다 여유 있게
+  timeout: 60
+
+threads:
+  api_base_url: "https://graph.threads.com/v1.0"
+  oauth_authorize_url: "https://threads.com/oauth/authorize"
+  oauth_token_url: "https://graph.threads.com/oauth/access_token"
+  long_lived_url: "https://graph.threads.com/access_token"
+  refresh_url: "https://graph.threads.com/refresh_access_token"
+  redirect_uri: "https://localhost:8765/callback"
+  permissions:
+    - threads_basic
+    - threads_content_publish
+    - threads_manage_insights
+  publishing_enabled: false     # THREADS_PUBLISH_ENABLED=true 와 --live 가 모두 있어야 실제 게시
+  max_daily_posts: 1
+  max_posts_per_24h: 250        # API 한도. 내부적으로는 max_daily_posts 가 먼저 막는다
+  timeout: 120
+  retry_max: 3
+  container_wait_seconds: 30    # 공식 권장: 컨테이너 생성 후 약 30초 뒤 게시
+  status_poll_interval: 20
+  status_poll_max_seconds: 300  # 공식 권장: 1분 간격, 최대 5분
+  text_internal_limit: 450      # 공식 500자. 이모지는 UTF-8 바이트 수로 센다 → 여유 50
+  use_topic_tag: true           # 카테고리별 topic_tag (1~50자, 마침표·& 금지)
+  made_with_ai: auto            # is_made_with_ai (캐러셀은 부모에만). auto = Gemini가 쓴 글이면 true, 사람이 쓴 시드 문장이면 false. true/false로 고정 가능
+  token_refresh_after_days: 7   # 장기 토큰 발급·갱신 후 7일 지나면 다음 실행에서 갱신 (60일 만료 방지)
+  token_warn_days: 14
+
+schedule:
+  timezone: Asia/Seoul
+  daily_time: "07:00"
+  publish_window_end: "23:00"   # 이 시각 이후에 늦게 도착한 실행은 게시하지 않는다 (새벽 게시 방지)
+  daily_limit: 1
+  retry:
+    max_attempts: 3
+    delay_minutes: [5, 10]
+
+formats:                        # 게시 형식 비중 (최근 이력 부족분 우선)
+  TEXT: 30
+  IMAGE: 25
+  CAROUSEL: 35
+  VIDEO: 10
+  fallback_to_text_when_no_host: true
+
+structures:                     # 콘텐츠 전개 유형 A~G
+  A: {name: 현실 직격형}
+  B: {name: 사회적 이중잣대형, needs: contrast}
+  C: {name: 비교형, needs: contrast}
+  D: {name: 상황극형, needs: scene}
+  E: {name: 반전형, needs: reversal}
+  F: {name: 통계형, needs: facts}
+  G: {name: 선택형, needs: contrast}
+
+topics:
+  min_candidates: 5
+  recent_window: 30             # 최근 30개 게시물과 유사도 검사
+  duplicate_threshold: 0.42     # 문자 2-gram 자카드 유사도 이 이상이면 중복
+  same_category_streak_max: 2
+  weights:
+    interest: 0.20
+    discussion: 0.25
+    freshness: 0.15
+    relevance: 0.15
+    evidence: 0.15
+    originality: 0.10
+
+design:
+  image_size: [1080, 1350]
+  video_size: [1080, 1920]
+  recent_layout_window: 3
+  jpeg_quality: 92
+  max_image_bytes: 8000000
+
+video:
+  fps: 30
+  seconds_per_slide: 4.0
+  transition_seconds: 0.6
+  max_seconds: 300
+  max_bytes: 1000000000
+
+media_host:
+  provider: github_pages        # github_pages | cloudflare_r2 | local(dry-run 전용)
+  retention_days: 14
+  github_pages:
+    branch: gh-pages
+    base_url: "https://logic-phantom.github.io/IssueFlow-"
+    worktree: .pages
+    max_total_bytes: 900000000  # GitHub Pages 사이트 1GB 권장 한도
+    wait_public_seconds: 600
+  cloudflare_r2:
+    max_total_bytes: 9000000000 # 무료 10GB 중 9GB에서 중단
+    max_monthly_class_a: 900000 # 무료 100만 회 중
+
+research:
+  ecos:
+    enabled: true
+    base_url: "https://ecos.bok.or.kr/api"
+    series:
+      - id: base_rate
+        label: 한국은행 기준금리
+        stat_code: "722Y001"
+        cycle: M
+        item_code: "0101000"
+        unit: "%"
+        categories: [economy, generation, marriage]
+        claim_template: "한국은행 기준금리는 {period} 기준 연 {value}%다."
+      - id: cpi_yoy
+        label: 소비자물가 상승률(전년동월대비)
+        stat_code: "901Y009"
+        cycle: M
+        item_code: "0"
+        unit: "%"
+        derive: yoy
+        categories: [economy, lifestyle, family]
+        claim_template: "소비자물가는 {period} 기준 1년 전보다 {value}% 올랐다."
+
+quality:
+  title_max_chars: 40
+  title_body_min_overlap: 0.15  # 제목 문자 2-gram 중 본문에 나오는 비율 (완전히 다른 제목 차단)
+  slide_body_max_chars: 120
+  carousel_min: 4
+  carousel_max: 7
+
+analytics:
+  snapshots: {h24: 24, h72: 72, d7: 168}
+  min_samples: 5
+  optimizer_min_samples: 8
+  optimizer_max_adjust: 0.2
+
+paths:
+  data_dir: data
+  output_dir: output
+  reports_dir: reports
+  db_file: issueflow.db

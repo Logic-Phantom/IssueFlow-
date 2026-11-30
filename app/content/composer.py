@@ -1,0 +1,256 @@
+"""콘텐츠 작성 엔진.
+
+1) 전개 유형(A~G) 선택: 재료가 갖춰진 유형 중 최근에 덜 쓴 것
+2) 초안(Draft) 작성: Gemini(무료 한도 안) → 실패하면 오프라인(시드 문장 그대로)
+3) 게시 형식 선택: TEXT/IMAGE/CAROUSEL/VIDEO 목표 비중 × 최근 부족분, 미디어 호스팅 불가면 TEXT
+4) 본문·카드 조립: 형식별 Threads 본문과 카드 구성(cover → … → question)
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections import Counter
+from typing import Any
+
+from pydantic import ValidationError
+
+from app.ai.gemini import GeminiClient, GeminiError
+from app.ai.usage import QuotaExceeded
+from app.config import Settings
+from app.database.db import Database
+from app.schemas import ContentPackage, Contrast, Draft, Fact, PostFormat, Slide, TopicCandidate
+from app.utils.logger import get_logger
+from app.utils.text import threads_length
+
+log = get_logger("content")
+
+STRUCTURE_HINTS = {
+    "A": "첫 문장에서 바로 문제를 제기한다",
+    "B": "같은 상황에 서로 다르게 적용되는 기준을 나란히 비교한다",
+    "C": "서로 다른 경제적·사회적 조건을 비교한다",
+    "D": "실제 생활에서 벌어질 법한 짧은 장면으로 시작한다 (지어낸 실화처럼 쓰지 않는다)",
+    "E": "당연하다고 생각했던 상식을 뒤집는 질문을 던진다",
+    "F": "검증된 통계 한 가지를 보여주고 그 의미를 해석한다",
+    "G": "A와 B 선택지의 장점과 각각의 대가를 보여준다",
+}
+
+
+class WriterError(RuntimeError):
+    pass
+
+
+def _seed(settings: Settings, seed_id: str | None) -> dict[str, Any] | None:
+    return next((s for s in settings.seeds if s["id"] == seed_id), None) if seed_id else None
+
+
+def _h(*parts: str) -> int:
+    return int(hashlib.sha256(":".join(parts).encode()).hexdigest()[:8], 16)
+
+
+# ---------------- 전개 유형 ----------------
+def available_structures(settings: Settings, draft_like: dict[str, Any], facts: list[Fact]) -> list[str]:
+    out = []
+    for key, conf in (settings.get("structures", {}) or {}).items():
+        need = (conf or {}).get("needs")
+        c = draft_like.get("contrast") or {}
+        if need == "contrast" and not all(c.get(k) for k in ("left_label", "left", "right_label", "right")):
+            continue
+        if need == "scene" and len(draft_like.get("scene") or []) < 2:
+            continue
+        if need == "reversal" and not draft_like.get("reversal"):
+            continue
+        if need == "facts" and not any(f.verification == "verified" for f in facts):
+            continue
+        out.append(key)
+    return out
+
+
+def choose_structure(db: Database, options: list[str], run_date: str) -> str:
+    recent = [r["structure"] for r in db.all("SELECT structure FROM content_posts ORDER BY id DESC LIMIT 7")]
+    counts = Counter(recent)
+    last = recent[0] if recent else None
+    def key(s: str) -> tuple:
+        return (s == last, counts.get(s, 0), _h(run_date, s) % 97)
+    return sorted(options, key=key)[0] if options else "A"
+
+
+# ---------------- 초안 작성 ----------------
+def offline_draft(settings: Settings, cand: TopicCandidate, facts: list[Fact]) -> Draft:
+    seed = _seed(settings, cand.seed_id)
+    if not seed:
+        raise WriterError("오프라인 작성은 시드 주제에서만 가능합니다")
+    return Draft(
+        title=seed["title"], hook=seed["hook"], problem=seed["problem"], claim=seed["claim"],
+        perspectives=list(seed.get("perspectives", [])), core=seed["core"], conclusion=seed["conclusion"],
+        question=seed["question"], keywords=list(seed.get("keywords", [])),
+        contrast=Contrast(**seed["contrast"]) if seed.get("contrast") else None,
+        scene=list(seed.get("scene", []) or []), reversal=seed.get("reversal", "") or "", facts=facts,
+    )
+
+
+def gemini_draft(settings: Settings, gemini: GeminiClient, cand: TopicCandidate, structure: str, facts: list[Fact]) -> Draft:
+    conf = settings.get("structures", {}).get(structure, {})
+    facts_txt = "\n".join(f"- {f.claim} (출처: {f.source}, 기준: {f.data_period})" for f in facts) or "- 없음 (숫자를 쓰지 말 것)"
+    prompt = settings.prompts["write_post"].format(
+        title=cand.title, category_name=settings.category(cand.category).get("name", cand.category),
+        angle=cand.angle or cand.topic, structure_name=conf.get("name", structure),
+        structure_hint=STRUCTURE_HINTS.get(structure, ""), facts=facts_txt)
+    data = gemini.generate_json(prompt)
+    if not isinstance(data, dict):
+        raise WriterError("Gemini 응답이 객체가 아닙니다")
+    contrast = data.get("contrast") or None
+    try:
+        d = Draft(
+            title=str(data["title"]).strip(), hook=str(data["hook"]).strip(), problem=str(data["problem"]).strip(),
+            claim=str(data["claim"]).strip(), perspectives=[str(p).strip() for p in data.get("perspectives", [])][:2],
+            core=str(data["core"]).strip(), conclusion=str(data["conclusion"]).strip(),
+            question=str(data["question"]).strip(), keywords=[str(k) for k in data.get("keywords", [])][:6],
+            contrast=Contrast(**contrast) if isinstance(contrast, dict) and all(contrast.get(k) for k in ("left_label", "left", "right_label", "right")) else None,
+            scene=[str(x).strip() for x in (data.get("scene") or []) if str(x).strip()][:3],
+            reversal=str(data.get("reversal") or "").strip(), facts=facts,
+        )
+    except (KeyError, ValidationError, TypeError) as exc:
+        raise WriterError(f"Gemini 초안 형식 오류: {exc}") from exc
+    if not d.question.endswith("?"):
+        d.question = d.question.rstrip(".") + "?"
+    return d
+
+
+# ---------------- 게시 형식 ----------------
+def choose_format(settings: Settings, db: Database, run_date: str, media_ok: bool) -> tuple[PostFormat, str]:
+    weights = {k: float(v) for k, v in (settings.get("formats", {}) or {}).items() if k in PostFormat.__members__}
+    if not media_ok:
+        return PostFormat.TEXT, "미디어 공개 호스팅을 쓸 수 없어 TEXT"
+    recent = [r["format"] for r in db.all("SELECT format FROM content_posts ORDER BY id DESC LIMIT 10")]
+    total = sum(weights.values()) or 1
+    n = len(recent) + 1
+    def deficit(f: str) -> float:
+        target = weights[f] / total * n
+        return target - recent.count(f) - (0.6 if recent and recent[0] == f else 0) + (_h(run_date, f) % 100) / 1000
+    fmt = max(weights, key=deficit)
+    return PostFormat(fmt), f"목표 비중 대비 부족분 우선 (최근 {len(recent)}개)"
+
+
+# ---------------- 본문·카드 조립 ----------------
+def _fact_line(f: Fact) -> str:
+    return f"{f.claim} (출처: 한국은행 ECOS, {f.data_period})" if "ECOS" in f.source else f"{f.claim} (출처: {f.source}, {f.data_period})"
+
+
+def compose_text(d: Draft, structure: str, limit: int) -> str:
+    """Threads 본문. 구성: Hook → 현실 문제 → 핵심 주장 → (근거) → 의견 질문. 유형별로 첫 부분을 바꾼다."""
+    blocks: list[str] = []
+    c = d.contrast
+    if structure == "D" and d.scene:
+        blocks.append("\n".join(d.scene))
+        blocks.append(d.problem)
+    elif structure in ("B", "C") and c:
+        blocks.append(d.hook)
+        blocks.append(f"{c.left_label}: {c.left}\n{c.right_label}: {c.right}")
+    elif structure == "G" and c:
+        blocks.append(d.hook)
+        blocks.append(f"A. {c.left_label} — {c.left}\nB. {c.right_label} — {c.right}")
+    elif structure == "E" and d.reversal:
+        blocks.append(d.hook)
+        blocks.append(d.reversal)
+    elif structure == "F" and d.facts:
+        blocks.append(d.hook)
+        blocks.append(_fact_line(d.facts[0]))
+    else:
+        blocks.append(d.hook)
+        blocks.append(d.problem)
+    blocks.append(d.claim)
+    optional = [d.core, d.conclusion]  # 사실 문장은 통계형(F)에서만 본문에 넣는다 (맥락 없는 숫자 나열 방지)
+    for extra in optional:
+        candidate = "\n\n".join(blocks + [extra, d.question])
+        if threads_length(candidate) <= limit:
+            blocks.append(extra)
+    text = "\n\n".join(blocks + [d.question])
+    while threads_length(text) > limit and len(blocks) > 2:
+        blocks.pop()
+        text = "\n\n".join(blocks + [d.question])
+    return text
+
+
+def build_slides(d: Draft, structure: str, fmt: PostFormat) -> list[Slide]:
+    if fmt == PostFormat.TEXT:
+        return []
+    if fmt == PostFormat.IMAGE:
+        return [Slide(role="cover", title=d.title, emphasis=d.claim, body=d.core, source_note=d.question)]
+    c = d.contrast
+    slides = [Slide(role="cover", title=d.title, body=d.hook)]
+    if structure == "D" and d.scene:
+        slides.append(Slide(role="scene", title="어느 날", body="\n".join(d.scene)))
+    else:
+        slides.append(Slide(role="problem", title="문제는", body=d.problem))
+    if d.facts:
+        f = d.facts[0]
+        slides.append(Slide(role="fact", title="숫자로 보면", emphasis=f"{f.value}{f.unit}", body=f.claim,
+                            source_note=f"출처: {f.source} · 기준 {f.data_period} · 조회 {f.retrieved_at[:10]}"))
+    if c and c.filled():
+        slides.append(Slide(role="perspectives", title="같은 상황, 다른 기준" if structure == "B" else "두 개의 시선",
+                            left_label=c.left_label, left=c.left, right_label=c.right_label, right=c.right))
+    elif len(d.perspectives) >= 2:
+        slides.append(Slide(role="perspectives", title="서로 다른 시선", left_label="한쪽에서는", left=d.perspectives[0],
+                            right_label="다른 쪽에서는", right=d.perspectives[1]))
+    slides.append(Slide(role="core", title="핵심은", body=d.reversal if structure == "E" and d.reversal else d.core, emphasis=d.claim))
+    slides.append(Slide(role="conclusion", title="그래서", body=d.conclusion))
+    slides.append(Slide(role="question", title="당신의 생각은?", body=d.question))
+    return slides[:7]
+
+
+def made_with_ai_flag(settings: Settings, writer: str) -> bool:
+    """실제 제작 방식과 표시를 일치시킨다. auto: Gemini가 쓴 글이면 true, 사람이 검토한 시드 문장이면 false."""
+    mode = settings.get("threads.made_with_ai", "auto")
+    if isinstance(mode, bool):
+        return mode
+    return writer == "gemini"
+
+
+def topic_tag_for(settings: Settings, category: str) -> str:
+    if not settings.get("threads.use_topic_tag", True):
+        return ""
+    tag = str(settings.category(category).get("topic_tag", "")).replace(".", "").replace("&", "").strip()
+    return tag[:50]
+
+
+def write_content(settings: Settings, db: Database, cand: TopicCandidate, facts: list[Fact], run_date: str,
+                  gemini: GeminiClient | None, media_ok: bool, force_format: PostFormat | None = None) -> ContentPackage:
+    seed = _seed(settings, cand.seed_id) or {}
+    notes: list[str] = []
+    # 전개 유형은 재료 기준으로 고른다 (Gemini 초안은 contrast·scene·reversal을 모두 채우도록 요청)
+    material = seed if seed else {"contrast": {"left_label": "x", "left": "x", "right_label": "x", "right": "x"},
+                                   "scene": ["x", "x"], "reversal": "x"}
+    structure = choose_structure(db, available_structures(settings, material, facts), run_date)
+
+    draft: Draft | None = None
+    writer = "offline"
+    if gemini is not None and gemini.available:
+        try:
+            draft = gemini_draft(settings, gemini, cand, structure, facts)
+            writer = "gemini"
+        except (GeminiError, QuotaExceeded, WriterError) as exc:
+            notes.append(f"Gemini 작성 실패 → 오프라인: {exc}")
+            log.warning("Gemini 작성 실패 → 오프라인 작성기: %s", exc)
+    if draft is None:
+        draft = offline_draft(settings, cand, facts)
+    # Gemini 초안에 필요한 재료가 빠졌으면 전개 유형을 다시 고른다
+    opts = available_structures(settings, draft.model_dump(), facts)
+    if structure not in opts:
+        notes.append(f"전개 유형 {structure} 재료 부족 → 재선택")
+        structure = choose_structure(db, opts, run_date)
+
+    if force_format is not None:
+        fmt, why = force_format, "지정 형식"
+        if fmt != PostFormat.TEXT and not media_ok and settings.get("formats.fallback_to_text_when_no_host", True):
+            fmt, why = PostFormat.TEXT, "지정 형식이지만 미디어 호스팅 불가 → TEXT"
+    else:
+        fmt, why = choose_format(settings, db, run_date, media_ok)
+    notes.append(f"형식 {fmt.value}: {why}")
+
+    limit = int(settings.get("threads.text_internal_limit", 450))
+    return ContentPackage(
+        run_date=run_date, category=cand.category, topic=cand.topic, structure=structure, format=fmt, draft=draft,
+        text=compose_text(draft, structure, limit), slides=build_slides(draft, structure, fmt),
+        topic_tag=topic_tag_for(settings, cand.category), made_with_ai=made_with_ai_flag(settings, writer),
+        writer=writer, notes=notes,
+    )

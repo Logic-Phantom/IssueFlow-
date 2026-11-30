@@ -1,0 +1,31 @@
+name: ci
+# 푸시·PR마다 전체 테스트 (실제 외부 API 호출 없음: 가짜 Threads·ECOS·Gemini)
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: 한글 폰트
+        run: sudo apt-get update -q && sudo apt-get install -y -q fonts-nanum
+      - name: 설치
+        run: pip install -r requirements.txt
+      - name: 점검
+        run: python -m app.main doctor || true
+      - name: 테스트
+        run: python -m pytest -q

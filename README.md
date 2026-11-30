@@ -1,0 +1,231 @@
+# IssueFlow — Threads 이슈 콘텐츠 자동 제작·게시
+
+> 누구나 당연하다고 생각했던 현실에 질문을 던진다.
+
+결혼·연애·세대·빈부격차·서민경제·직장·가족·소비 등 사람들이 토론할 만한 사회 이슈를 **매일 07:00(KST) 1개** 골라
+**텍스트·단일 이미지·카드뉴스(캐러셀)·세로 영상**으로 만들고, 품질·정책 검사를 통과한 것만 **Threads 공식 API**로 게시한다.
+GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. 유료 API는 쓰지 않는다 (비용 0원).
+
+- 최우선 원칙: **① 무료 한도 준수 > ② 콘텐츠 안전 > ③ 품질 > ④ 하루 1개 보장**
+- 실제 게시는 **기본 OFF** (`THREADS_PUBLISH_ENABLED=false`). 테스트 게시 성공을 확인한 뒤 켠다.
+- 상태 표기: `PASS`(검증됨) / `NOT_TESTED`(실환경 미검증) / `BLOCKED`(사람 작업 필요). 모의 테스트 성공을 실제 성공으로 적지 않는다.
+
+---
+
+## 1. 현재 상태 (2026-11-30)
+
+| 영역 | 내용 | 상태 |
+|---|---|---|
+| 주제 자동 선정 | 시드 23개(8개 카테고리, 사람 검토 문장) + Gemini 아이디어(무료 한도 안). 후보 ≥5개, 6요소 가중 점수 − 중복·정책 감점, 최근 30개 유사도(문자 2-gram)·같은 시드·연속 카테고리 감점 | PASS (테스트) |
+| 자료 조사 | 한국은행 ECOS 공식 API (기준금리·소비자물가 전년동월비). 출처·URL·기준 시점·조회 시각·계산 근거 저장. 실패하면 숫자 없는 의견형 | PASS — **실제 ECOS 조회 성공** (소비자물가 2026년 10월 기준 전년비 2.8%, 기준금리 2026년 10월 연 3.00%) |
+| 콘텐츠 작성 | 전개 유형 A~G(현실 직격·이중잣대·비교·상황극·반전·통계·선택)를 재료에 맞춰 순환. Gemini 실패·한도 초과 시 오프라인 작성기 | PASS (오프라인) / Gemini 실호출 NOT_TESTED (키 없음, 모의 테스트 PASS) |
+| 품질·정책 검사 | 길이(이모지 UTF-8 바이트)·Hook·질문 마무리·제목-본문 일치·반대 관점·카드 순서·유형 요건 / 집단 비하·일반화·명예훼손·허위 뉴스 형식·댓글 강요·개인정보·**출처 없는 수치**·AI 표시. 실패하면 `REVIEW_REQUIRED` (게시 안 함) | PASS (시드 23개 × 3형식 전부 통과) |
+| 디자인 | 미니멀 에디토리얼 레이아웃 8종 × 팔레트 6종. 최근 3개 레이아웃 회피, 카드마다 다른 배경, 텍스트 넘침 = 렌더 실패(다른 레이아웃으로 재시도 → 그래도 넘치면 TEXT로 대체), PNG+JPG, 1080×1350 | PASS |
+| 영상 | 카드 → 1080×1920 · H.264 yuv420p · 30fps · AAC(무음) · faststart · 4초/장 + 0.6초 디졸브. ffmpeg로 규격 자동 검사, 실패 시 캐러셀로 대체 | PASS (로컬 9초) |
+| Threads 게시 | TEXT·IMAGE·CAROUSEL(자식 → 처리 확인 → 부모)·VIDEO, topic_tag, is_made_with_ai(캐러셀은 부모만), 게시 후 ID 조회 확인 | PASS (모의 Graph API) / **실제 게시 NOT_TESTED — 토큰 필요** |
+| 중복 게시 방지 | 상태 머신 8단계, 타임아웃 시 재전송 대신 컨테이너 상태·최근 게시물 조회, DB 유실 시에도 Threads 최근 게시물 본문 지문으로 차단, 하루 1개 | PASS (모의: 타임아웃·5xx·중단 재시작·DB 유실·3회 실행) |
+| OAuth·토큰 | 인증 URL → 코드 → 단기 → 장기(60일) → 7일마다 자동 갱신, 갱신 토큰 암호화 보관, 만료 감지·경고 | PASS (모의) / 실제 Meta 연결 NOT_TESTED |
+| 미디어 호스팅 | GitHub Pages(기본, 무료) / Cloudflare R2(선택) / local(dry-run). 덮어쓰기 금지, 무료 한도 초과 시 중단, 공개 URL 열림 확인 후 게시, 보관 14일 | PASS (모의) / Pages 실제 배포 **BLOCKED — Pages 활성화 필요** |
+| 성과 분석 | 24h·72h·7일·누적 스냅샷, 계정 팔로워·클릭·조회, 미지원 지표 NULL, 표본 부족 판단 보류, 카테고리 가중치 ±20% 자동 조정(표본 8개 이상) | PASS (모의) / 실제 Insights NOT_TESTED |
+| 대시보드 | `python -m app.main dashboard` → 오늘 콘텐츠·다음 게시·인증·사용량·검수·카드 넘기기·영상·성과·실행 버튼 | PASS (크롬에서 화면 확인) |
+| 자동 실행 | GitHub Actions `daily`(07:00 KST + 12:40·19:40 재시도), `insights`(09:10), `ci` | 워크플로 정적 검사 PASS / 첫 예약 실행 NOT_TESTED |
+| 테스트 | `python -m pytest -q` | **109 passed** (약 50초) |
+
+---
+
+## 2. 원본 프롬프트 대비 개선·변경 사항
+
+기존 운영 프로젝트(FactBokAI 인스타그램, StrangeRecords 유튜브)에서 실제로 겪은 문제를 반영했다.
+
+| # | 원본 요구 | 변경·개선 | 이유 |
+|---|---|---|---|
+| 1 | cron 07:00 KST | **3개 슬롯(07:00·12:40·19:40) + 게시 허용 시간(07:00~23:00) + 같은 날 재실행은 이어서 처리** | GitHub cron은 실측 3~6시간 늦게 시작했다(FactBokAI 11-16·11-17). 늦게 도착한 실행이 새벽에 올리거나 하루 2개 올리는 것을 막는다. 정시가 꼭 필요하면 `scripts/dispatch_daily.py`(7장) |
+| 2 | SQLite 저장 | SQLite를 **STATE_DB_KEY로 암호화해 `state` 브랜치**에 보관. 키가 없으면 저장 거부 | 저장소가 **공개**다. 평문 DB를 올리면 성과·운영 이력이 노출된다 (StrangeRecords 방식) |
+| 3 | 토큰 60일 관리 | 7일마다 자동 갱신 + **갱신 토큰을 암호화 파일로 이어 쓰기** + Secret이 바뀌면 새 토큰 우선 | Actions는 GitHub Secrets를 스스로 고칠 수 없다. 갱신 결과를 저장하지 않으면 60일 뒤 끊긴다 |
+| 4 | `is_made_with_ai=true` 고정 | `auto`: Gemini가 쓴 글은 true, 사람이 검토한 시드 문장은 false | 원본 8-4 "실제 제작 방식과 표시가 다르지 않도록" 규칙. 고정값은 오프라인 콘텐츠에서 사실과 다르다 |
+| 5 | 게시 실패 재시도 | 타임아웃이면 **재전송 금지** → 컨테이너 `status`(PUBLISHED/FINISHED) 조회로 판정. DB가 사라져도 게시 전 최근 게시물 본문 지문 대조 | 공식 문서의 컨테이너 상태값을 이용하면 "보냈는지 모르는" 상황을 확정할 수 있다 |
+| 6 | 미디어 호스팅 1순위 R2 | **기본 GitHub Pages**, R2는 선택 | R2는 무료 한도 안이어도 결제 수단 등록이 필요하다(자동 과금 위험 원칙과 충돌). 저장소가 공개라 Pages가 추가 비용·계정 없이 된다 |
+| 7 | 통계 조사 | **ECOS 공식 API만** 숫자 출처로 인정, 검증된 사실 문자열에 없는 숫자는 정책 검사에서 차단, 사실 문장은 통계형(F)에서만 본문에 | LLM이 숫자를 지어내는 것을 코드로 막는다. 맥락 없는 숫자 나열도 막는다 |
+| 8 | 매일 Gemini 생성 | 사람이 검토한 **시드 은행 + Gemini 보충**, Gemini 실패 시 시드로 계속 | 무료 RPD(실측 20회)가 작다. 키가 없어도 매일 게시가 끊기지 않는다 (FactBokAI 3.0의 "승인된 재료" 원칙) |
+| 9 | 디자인 | "AI 포스터 느낌" 금지: 그라데이션·글로우 없음, 여백·타이포그래피 중심, 노란 강조 1색, 작은 메타 라벨·페이지 번호·가는 선, 형광펜 강조, 아주 약한 종이 질감 | 사용자 요청 (자연스럽고 트렌디한 미니멀) |
+| 10 | 게시 형식 | 형식 비중(TEXT 30·IMAGE 25·CAROUSEL 35·VIDEO 10) × 최근 부족분, 공개 호스팅이 없으면 자동 TEXT, 렌더·영상 실패 시 한 단계 단순 형식으로 대체 | 이미지 호스팅 문제로 하루 게시가 통째로 빠지지 않게 |
+| 11 | 주제 태그 | 카테고리별 `topic_tag`(결혼·연애·세대·빈부격차·경제·직장·육아·소비) | 2025-07 추가된 공식 파라미터. 주제 피드 노출 |
+| 12 | 동시 실행 | daily·insights가 **같은 concurrency 그룹** | 둘 다 같은 암호화 DB를 쓰므로 병합 불가능한 충돌을 원천 차단 (FactBokAI는 파일을 나눠 해결) |
+| 13 | 성과 개선 | 카테고리 가중치 자동 조정은 ±20% 상한, 표본 8개 미만이면 보류, 정책 경고가 있던 게시물은 계산 제외 | 조회수만 높은 위험 콘텐츠를 확대하지 않는다 |
+| 14 | — | `REVIEW_REQUIRED`면 종료 코드 3으로 Actions가 실패 표시 → 알림 | 사람이 볼 일이 생기면 바로 안다 |
+
+공식 문서 확인(2026-11-30, developers.facebook.com/docs/threads): 호스트 `graph.threads.com`(또는 `.net`) v1.0, 텍스트 500자(이모지는 UTF-8 바이트), 캐러셀 2~20장(게시 한도 1개로 계산), 컨테이너 상태 `IN_PROGRESS/FINISHED/PUBLISHED/ERROR/EXPIRED(24시간)`, 생성 후 약 30초 뒤 게시, 상태 조회는 1분 간격 최대 5분, 24시간 250개, `is_made_with_ai`는 캐러셀 부모에만, 장기 토큰 60일·발급 24시간 뒤부터 갱신, 이미지 JPEG/PNG 8MB, 영상 MP4/MOV·H.264/HEVC·23~60fps·AAC·최대 5분·1GB. **프로필 조회수(profile views) 지표는 API에 없다 → 항상 NULL.**
+
+---
+
+## 3. 아키텍처
+
+```
+GitHub Actions (ubuntu-24.04, PC 불필요)
+ daily.yml  07:00 / 12:40 / 19:40 KST ─┐            insights.yml 09:10 KST
+                                       ▼                      │
+ state 브랜치 ──복원──▶ data/issueflow.db (암호화 해제)          │
+                                       │                      │
+  today ─▶ ① 이력 확인 (오늘 게시됨? 오늘 콘텐츠 있음? → 이어서)    │
+           ② 주제 선정  topics/selector.py  (시드 + Gemini, 점수·중복)
+           ③ 자료 조사  research/ (ECOS 공식 통계, 캐시)
+           ④ 작성      content/composer.py (A~G 유형, 형식 선택, 본문·카드)
+           ⑤ 렌더      design/ (8 레이아웃) · video/ (ffmpeg)
+           ⑥ 품질 검사 quality/quality.py   ⑦ 정책 검사 quality/policy.py
+           ⑧ 게시 창   scheduler/ (07:00~23:00, 하루 1개)
+           ⑨ 게시      media_host/ (gh-pages) → publish/service.py (상태 머신) → threads.py
+           ⑩ 확인      게시물 ID 조회   ⑪ 기록 (publish_queue·attempts·daily_operations)
+                                       │                      ▼
+                                       │        analytics/ 24h·72h·7d 스냅샷 → 보고서 → 가중치
+ state 브랜치 ◀──암호화 저장 (+ status.json: 날짜·상태만) ◀──────┘
+```
+
+```
+app/
+  main.py              CLI
+  config.py schemas.py 설정(YAML+env)·Pydantic 모델
+  ai/                  gemini.py(무료 한도·429 차단) usage.py(provider_usage 원장)
+  topics/              selector.py (후보·점수·중복·연속 카테고리)
+  research/            ecos.py researcher.py
+  content/             composer.py (전개 유형·형식·본문·카드)
+  design/              layouts.py(8종) renderer.py fonts.py
+  video/               builder.py (ffmpeg·규격 검사)
+  quality/             quality.py policy.py
+  publish/             base.py(오류 분류) threads.py(API) oauth.py(토큰) service.py(상태 머신)
+  media_host/          base.py github_pages.py cloudflare_r2.py(SigV4) local.py
+  analytics/           collector.py report.py(보고서·최적화)
+  scheduler/           scheduler.py (게시 창)
+  database/            db.py(18+2 테이블·마이그레이션) state.py(암호화 저장·복원)
+  dashboard/           server.py (FastAPI, 127.0.0.1)
+  pipeline/            daily.py (today 오케스트레이션)
+config/  settings.yaml categories.yaml topic_bank.yaml prompts.yaml designs.yaml policy.yaml
+scripts/ state_commit.sh dispatch_daily.py
+.github/workflows/  ci.yml daily.yml insights.yml
+```
+
+DB 테이블: topics · research_sources · content_posts · content_assets · content_versions · design_templates · render_jobs · quality_reports · policy_reports · publish_queue · publish_attempts · threads_accounts · token_metadata · performance_snapshots · provider_usage · daily_operations · system_logs · schema_migrations (+ kv_store). 토큰 원문·App Secret은 DB에 없다 (지문·만료일만).
+
+게시 상태: `PENDING → CREATING_CONTAINER → PROCESSING → READY → PUBLISHING → PUBLISHED` / `FAILED` / `REVIEW_REQUIRED`
+오류 분류: `AUTH`(190·401) · `PERMISSION`(10·403) · `RATE_LIMIT`(4·17·32·613·429) · `VALIDATION`(400) · `MEDIA`(컨테이너 ERROR) · `TRANSIENT`(5xx·네트워크, 재시도) · `UNCERTAIN`(게시 응답 유실, 재전송 금지) · `QUOTA`(무료 호스팅 한도)
+
+---
+
+## 4. 설치 (Windows 11)
+
+```powershell
+setup_windows.bat
+```
+또는
+```powershell
+python -m venv .venv; .venv\Scripts\activate; pip install -r requirements.txt; python -m app.main init; python -m app.main doctor
+```
+- 한글 폰트: Windows는 맑은 고딕·Noto Serif KR을 자동으로 찾는다. Ubuntu(Actions)는 `fonts-nanum`. `assets/fonts/`에 Pretendard(OFL)를 넣으면 우선 사용한다.
+- FFmpeg: `imageio-ffmpeg`에 포함 (별도 설치 불필요).
+
+## 5. 명령어
+
+| 명령 | 내용 |
+|---|---|
+| `python -m app.main init` / `doctor` | 폴더·DB 준비 / 환경 점검 |
+| `auth` · `auth status` · `auth refresh [--force]` | Threads 연결(브라우저 승인 → 리디렉션 주소 붙여넣기) / 토큰 확인 / 갱신 |
+| `topic [-n 10] [--gemini]` | 주제 후보와 점수 |
+| `generate [--format TEXT\|IMAGE\|CAROUSEL\|VIDEO] [--offline]` | 콘텐츠 생성 |
+| `render [--id N] [--layout L]` · `preview` · `check` | 렌더 / 미리보기 시트 / 품질·정책 검사 |
+| `publish --dry-run` · `publish --live [--ignore-window] [--force]` | 페이로드 검증 / 실제 게시 (게시 플래그 필요) |
+| `queue` · `status` · `retry JOB_ID [--live]` | 게시 큐 / 운영 상태 / 재시도 (게시된 작업은 재게시 안 함) |
+| `analytics sync` · `analytics report` | 성과 수집(+가중치 조정) / 보고서 `reports/` |
+| `today [--live] [--ignore-window]` | 일일 전체 실행 (1~11단계) |
+| `state restore\|save --dir .state` · `cleanup` · `dashboard` | 상태 입출력 / 오래된 공개 미디어 정리 / 대시보드 |
+
+종료 코드: 0 정상(게시·대기·SKIP), 1 설정 오류, 2 게시 실패, 3 검수 보류(REVIEW_REQUIRED).
+
+---
+
+## 6. 매일 07:00 자동 게시를 켜는 순서 (사람이 할 일)
+
+PC를 끄고도 돌려면 아래를 한 번만 하면 된다. 1~5를 마치기 전까지 Actions는 **dry-run(만들기만)** 으로 돈다.
+
+1. **Meta 앱 만들기** — developers.facebook.com → 앱 만들기 → 사용 사례 "Threads API 액세스" → 권한 `threads_basic`, `threads_content_publish`, `threads_manage_insights` 추가. 리디렉션 URI에 `https://localhost:8765/callback` 등록.
+2. **Threads Tester 등록** — 앱 역할 → Threads 테스터에 본인 Threads 계정 추가 → Threads 앱(웹) 설정 → 계정 → 웹사이트 권한 → 초대 수락. (개발 모드에서는 테스터 계정만 연결 가능, 다른 사람 계정은 App Review 필요)
+3. **로컬에서 토큰 받기** — `.env`에 `THREADS_APP_ID`, `THREADS_APP_SECRET` 입력 → `python -m app.main auth` → 주소를 열어 승인 → 리디렉션된 주소 전체를 붙여넣기. 장기 토큰과 사용자 ID가 `.env`에 저장된다(화면에 출력 안 함).
+4. **GitHub Secrets 등록** (저장소 Settings → Secrets and variables → Actions)
+   - 필수: `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID`, `STATE_DB_KEY`(아무 긴 무작위 문자열, 잃어버리면 이력 복원 불가)
+   - 권장: `THREADS_APP_ID`, `THREADS_APP_SECRET`, `GEMINI_API_KEY`(무료), `ECOS_API_KEY`(무료, 없으면 sample 키)
+   - R2를 쓸 때만: `CLOUDFLARE_*` 5개 + Variable `ISSUEFLOW_MEDIA_HOST=cloudflare_r2`
+5. **GitHub Pages 켜기** (이미지·영상 공개 URL용) — 첫 `daily` 실행이 `gh-pages` 브랜치를 만든 뒤 Settings → Pages → Source: Deploy from a branch → `gh-pages` / root. 주소: `https://logic-phantom.github.io/IssueFlow-/`. (Pages를 안 켜면 자동으로 TEXT 게시만 한다)
+6. **테스트 게시** — Variables에 `THREADS_PUBLISH_ENABLED=true` → Actions → `daily` → Run workflow → mode `publish-now` → 요약의 `PUBLISHED <id> <permalink>`와 Threads 앱에서 실제 게시물 확인.
+7. 그 뒤로는 매일 07:00 KST 예약 실행이 **자동 생성 → 검수 → 게시 → ID 확인**까지 한다. 끄려면 `THREADS_PUBLISH_ENABLED=false`.
+
+### 7. 07:00 정시가 꼭 필요할 때 (선택)
+GitHub cron은 PC와 무관하게 돌지만 정각 혼잡으로 늦을 수 있다. 늦게 와도 07:00~23:00 안이면 그날 1개를 올리고, 12:40·19:40 슬롯이 백업이다.
+정시를 맞추려면 정각에 깨어나는 예약 작업(예: Claude Cloud 예약 작업)이 다음을 실행하게 한다 (비밀값 불필요, gh 권한만):
+```powershell
+python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
+```
+오늘 이미 게시됐거나 실행 중이면 아무것도 하지 않는다 (state 브랜치 `status.json`: 날짜·상태만 평문).
+
+> 참고: 공개 저장소의 예약 워크플로는 저장소 활동이 60일 없으면 GitHub가 멈춘다. 매일 state 커밋이 생기므로 보통 문제없지만, 멈추면 Actions 탭에서 다시 켠다.
+
+---
+
+## 8. 디자인
+
+| 레이아웃 | 느낌 | 팔레트 |
+|---|---|---|
+| cinematic_poster | 어두운 화면, 아래쪽 큰 제목, 가는 하단 선 | ink, graphite |
+| editorial_magazine | 잡지: 상단 굵은 선·카테고리·호수, 명조 제목, 큰 페이지 번호 | paper, white |
+| bold_typography | 화면을 채우는 큰 글자 | butter(노랑), ink, white |
+| split_comparison | 가로 분할 선과 점 | white, ink, stone |
+| newspaper | 이중 선 머리글, 날짜·면, 가운데 정렬 명조 | paper, stone |
+| statistic_focus | 옅은 대형 번호, 큰 숫자 | white, ink, butter |
+| documentary | 얇은 테두리, 기록 번호·날짜, 자막처럼 가운데 아래 | ink, graphite |
+| minimal_infographic | 아주 옅은 점 격자, 원형 번호 | stone, white, paper |
+
+색: 검정 `#151515` · 흰색 · 노랑 `#F4C542` · 회색 `#A0A0A0` + 종이색·돌색. 강조는 노란 형광펜(밝은 배경) 또는 노란 글자(어두운 배경).
+카드 구성: 표지 → 문제(또는 장면) → 숫자(검증된 사실이 있을 때만, 출처·기준 시점 표기) → 두 시선 → 핵심 → 그래서 → 질문.
+
+## 9. 콘텐츠 안전
+- 집단(성별·세대·혼인 여부·계층) 자체를 공격하는 표현은 차단, 이슈에 대한 강한 비판은 허용.
+- 숫자는 ECOS에서 받은 검증된 사실 문자열에 있는 것만. "가정·예를 들어" 문장의 숫자는 가정으로 허용.
+- 자동 답글·자동 팔로우·좋아요 기능은 없다. 댓글·공유 강요 문구는 차단.
+- 시드 추가: `config/topic_bank.yaml`에 항목 추가 (숫자 없이). 카테고리 추가: `config/categories.yaml`.
+
+## 10. 테스트 (2026-11-30, Windows 11 · Python 3.12)
+
+`python -m pytest -q` → **109 passed** (실제 외부 API 호출 없음: 가짜 Threads Graph API·ECOS·Gemini)
+
+| # | 완료 기준 | 결과 |
+|---|---|---|
+| 1 | API 키 없이 오프라인 샘플 제작 | PASS (실제 폴더 dry-run도 PASS) |
+| 2 | Gemini 무료 한도 초과 시 중단 | PASS (429 → 차단, 다른 모델 호출 0, 오프라인 계속) |
+| 3 | 중복 주제 차단 | PASS |
+| 4 | 통계 출처 누락 차단 | PASS |
+| 5 | 이미지 텍스트 넘침 검사 | PASS |
+| 6 | 카드뉴스 순서 검사 | PASS |
+| 7 | 영상 코덱·규격 검사 | PASS (실제 ffmpeg 인코딩) |
+| 8 | AI 활용 표시 검사 | PASS (캐러셀 부모만) |
+| 9 | OAuth 인증 | PASS (모의) / 실제 NOT_TESTED |
+| 10 | Threads Tester 계정 연결 | NOT_TESTED — 6장 1~3 필요 |
+| 11~14 | TEXT·IMAGE·CAROUSEL·VIDEO 테스트 게시 | PASS (모의) / 실제 NOT_TESTED |
+| 15 | 실제 게시 ID 확인 | PASS (모의) / 실제 NOT_TESTED |
+| 16 | 게시 타임아웃 시 중복 방지 | PASS |
+| 17 | API 오류 분류 | PASS |
+| 18 | Token 만료 감지 | PASS |
+| 19 | 무료 미디어 호스팅 한도 | PASS |
+| 20 | Insights 수집 | PASS (모의) / 실제 NOT_TESTED |
+| 21 | GitHub Actions 실행 | 워크플로 정적 검사 PASS, CI 실행 결과는 11장 |
+| 22 | 상태 복원 | PASS (암호화 저장·복원·잘못된 키 거부) |
+| 23 | 전체 파이프라인 재시작 | PASS (07:00·12:40·19:40 3회 실행 → 게시 1회, 중단된 게시 재조정) |
+
+실제 게시가 성공하지 않은 항목은 성공으로 기록하지 않았다.
+
+## 11. GitHub Actions
+- `ci` — 푸시마다 Ubuntu에서 전체 테스트.
+- `daily` — 07:00·12:40·19:40 KST. mode: `today`(설정대로) · `dry-run` · `publish-now`(게시 시간 무시 테스트).
+- `insights` — 09:10 KST 성과 수집·보고서·공개 미디어 정리.
+- Variables: `THREADS_PUBLISH_ENABLED`(기본 false), `ISSUEFLOW_MEDIA_HOST`(기본 github_pages).
+
+## 12. 참고한 기존 프로젝트
+- **FactBokAI (Instagram)**: cron 지연 → 게시 허용 시간·재시도 슬롯·정시 dispatch, state 브랜치 rebase 재시도, Meta 컨테이너 상태 폴링, 캡션 기준 중복 확인, 승인된 재료만 게시, PASS/NOT_TESTED 보고 규칙.
+- **StrangeRecords (YouTube)**: SQLite를 암호화해 state 브랜치에 보관, Gemini 429 즉시 중단, 검수 보류 종료 코드 3, 운영 요약.
+코드는 공유하지 않는 독립 프로젝트다.

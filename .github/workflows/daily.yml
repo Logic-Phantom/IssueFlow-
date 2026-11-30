@@ -1,0 +1,124 @@
+name: daily
+# 매일 07:00 KST 콘텐츠 1개 제작 + (게시 플래그가 켜져 있으면) Threads 게시.
+# GitHub cron은 UTC이고 수 분~수 시간 늦을 수 있다 (FactBokAI 실측 3~6시간).
+#   22:00 UTC(전날) = 07:00 KST 주 실행 / 03:40 UTC = 12:40 KST, 10:40 UTC = 19:40 KST 재시도 슬롯
+#   늦게 도착해도: 07:00 전이면 게시 대기, 23:00 KST 이후면 다음 날로 (새벽 게시 방지), 오늘 이미 게시했으면 SKIP.
+# 게시 스위치: Settings → Secrets and variables → Actions → Variables → THREADS_PUBLISH_ENABLED=true (기본 false = dry-run)
+run-name: "daily · ${{ github.event.inputs.mode || 'today' }} · ${{ github.event_name }}"
+on:
+  schedule:
+    - cron: "0 22 * * *"
+    - cron: "40 3 * * *"
+    - cron: "40 10 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "today (설정대로) | dry-run (만들기만) | publish-now (게시 시간 무시, 수동 테스트 게시)"
+        default: today
+        type: choice
+        options: [today, dry-run, publish-now]
+
+concurrency:
+  group: issueflow-state        # daily·insights가 같은 암호화 DB를 쓰므로 순서대로 실행
+  cancel-in-progress: false
+
+permissions:
+  contents: write               # state·gh-pages 브랜치 커밋
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+      MODE: ${{ github.event.inputs.mode || 'today' }}
+      THREADS_PUBLISH_ENABLED: ${{ vars.THREADS_PUBLISH_ENABLED || 'false' }}
+      ISSUEFLOW_MEDIA_HOST: ${{ vars.ISSUEFLOW_MEDIA_HOST || 'github_pages' }}
+      STATE_DB_KEY: ${{ secrets.STATE_DB_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+      THREADS_APP_ID: ${{ secrets.THREADS_APP_ID }}
+      THREADS_APP_SECRET: ${{ secrets.THREADS_APP_SECRET }}
+      THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+      THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
+      CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
+      CLOUDFLARE_R2_BUCKET: ${{ secrets.CLOUDFLARE_R2_BUCKET }}
+      CLOUDFLARE_R2_PUBLIC_URL: ${{ secrets.CLOUDFLARE_R2_PUBLIC_URL }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: state 브랜치 (암호화 DB·토큰)
+        run: |
+          git fetch origin state || true
+          if git rev-parse --verify origin/state >/dev/null 2>&1; then
+            git worktree add .state origin/state
+          else
+            git worktree add --orphan -b state .state
+          fi
+
+      - name: gh-pages 브랜치 (공개 미디어)
+        if: env.ISSUEFLOW_MEDIA_HOST == 'github_pages'
+        run: |
+          git fetch origin gh-pages || true
+          if git rev-parse --verify origin/gh-pages >/dev/null 2>&1; then
+            git worktree add -B gh-pages .pages origin/gh-pages
+          else
+            git worktree add --orphan -b gh-pages .pages
+          fi
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: 한글 폰트·설치
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q fonts-nanum
+          pip install -r requirements.txt
+
+      - name: 상태 복원
+        run: |
+          python -m app.main init
+          python -m app.main state restore --dir .state
+          python -m app.main doctor || true
+
+      - name: 오늘 실행
+        id: today
+        run: |
+          case "$MODE" in
+            dry-run)     THREADS_PUBLISH_ENABLED=false python -m app.main today ;;
+            publish-now) python -m app.main today --live --ignore-window ;;
+            *)           python -m app.main today --live ;;
+          esac
+
+      - name: 성과 수집 (보조, 실패해도 계속)
+        if: always() && env.THREADS_ACCESS_TOKEN != ''
+        continue-on-error: true
+        run: python -m app.main analytics sync
+
+      - name: 토큰 상태
+        if: always() && env.THREADS_ACCESS_TOKEN != ''
+        continue-on-error: true
+        run: python -m app.main auth status
+
+      - name: 상태 저장
+        if: always()
+        run: |
+          if [ -z "$STATE_DB_KEY" ]; then
+            echo "::warning::STATE_DB_KEY 없음 → 이력을 저장하지 않습니다 (공개 저장소에 평문 DB 금지). 중복 방지는 Threads 조회로만 동작"
+            exit 0
+          fi
+          python -m app.main state save --dir .state
+          bash scripts/state_commit.sh "state: $(date -u +%FT%TZ) ${MODE}"
+
+      - name: 결과물 보관 (7일)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: issueflow-${{ github.run_id }}
+          path: |
+            output/**/*.jpg
+            output/**/*.mp4
+          retention-days: 7
+          if-no-files-found: ignore
