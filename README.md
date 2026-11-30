@@ -156,7 +156,13 @@ PC를 끄고도 돌려면 아래를 한 번만 하면 된다. 1~5를 마치기 �
 6. **테스트 게시** — Variables에 `THREADS_PUBLISH_ENABLED=true` → Actions → `daily` → Run workflow → mode `publish-now` → 요약의 `PUBLISHED <id> <permalink>`와 Threads 앱에서 실제 게시물 확인.
 7. 그 뒤로는 매일 07:00 KST 예약 실행이 **자동 생성 → 검수 → 게시 → ID 확인**까지 한다. 끄려면 `THREADS_PUBLISH_ENABLED=false`.
 
-### 7. 07:00 정시가 꼭 필요할 때 (선택)
+### 7. 07:00 정시 트리거 — 설정됨 (2026-11-30)
+Claude Cloud 예약 작업 **"IssueFlow 07:00 Threads 게시 트리거"** (`trig_01Xjbx7JPHoZYrx88hGUitQa`, cron `0 22 * * *` = 매일 07:00 KST, 실제 시작은 수 분 이내 지연 가능)가
+아래 스크립트로 `daily`를 1회 dispatch 한다. 관리: https://claude.ai/code/routines/trig_01Xjbx7JPHoZYrx88hGUitQa
+- 첫 실행: 2026-12-01 07:0x KST. 게시 플래그가 꺼져 있으면 dry-run으로 돈다. 클라우드에서의 실제 dispatch 권한은 이 첫 실행에서 확인된다 (NOT_TESTED, 같은 방식의 FactBokAI 트리거는 정상 동작 중).
+- GitHub schedule(07:00·12:40·19:40)은 백업으로 그대로 둔다. 둘 다 돌아도 오늘 게시가 끝났으면 SKIP이라 2개 게시되지 않는다.
+
+#### 정시 트리거 동작 방식
 GitHub cron은 PC와 무관하게 돌지만 정각 혼잡으로 늦을 수 있다. 늦게 와도 07:00~23:00 안이면 그날 1개를 올리고, 12:40·19:40 슬롯이 백업이다.
 정시를 맞추려면 정각에 깨어나는 예약 작업(예: Claude Cloud 예약 작업)이 다음을 실행하게 한다 (비밀값 불필요, gh 권한만):
 ```powershell
