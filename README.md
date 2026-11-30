@@ -28,7 +28,7 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 미디어 호스팅 | GitHub Pages(기본, 무료) / Cloudflare R2(선택) / local(dry-run). 덮어쓰기 금지, 무료 한도 초과 시 중단, 공개 URL 열림 확인 후 게시, 보관 14일 | PASS (모의) / Pages 실제 배포 **BLOCKED — Pages 활성화 필요** |
 | 성과 분석 | 24h·72h·7일·누적 스냅샷, 계정 팔로워·클릭·조회, 미지원 지표 NULL, 표본 부족 판단 보류, 카테고리 가중치 ±20% 자동 조정(표본 8개 이상) | PASS (모의) / 실제 Insights NOT_TESTED |
 | 대시보드 | `python -m app.main dashboard` → 오늘 콘텐츠·다음 게시·인증·사용량·검수·카드 넘기기·영상·성과·실행 버튼 | PASS (크롬에서 화면 확인) |
-| 자동 실행 | GitHub Actions `daily`(07:00 KST + 12:40·19:40 재시도), `insights`(09:10), `ci` | 워크플로 정적 검사 PASS / 첫 예약 실행 NOT_TESTED |
+| 자동 실행 | GitHub Actions `daily`(07:00 KST + 12:40·19:40 재시도), `insights`(09:10), `ci` | PASS — GitHub 서버에서 `ci` 109 passed (run 46385360792), `daily` dry-run 1~11단계 성공 (run 46385386564, 나눔 폰트·ffmpeg·ECOS 실조회·캐러셀 렌더) / 07:00 예약 실행 NOT_TESTED (내일 첫 실행) |
 | 테스트 | `python -m pytest -q` | **109 passed** (약 50초) |
 
 ---
@@ -213,7 +213,7 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 | 18 | Token 만료 감지 | PASS |
 | 19 | 무료 미디어 호스팅 한도 | PASS |
 | 20 | Insights 수집 | PASS (모의) / 실제 NOT_TESTED |
-| 21 | GitHub Actions 실행 | 워크플로 정적 검사 PASS, CI 실행 결과는 11장 |
+| 21 | GitHub Actions 실행 | PASS — `ci`(Ubuntu 109 passed)·`daily` dry-run 수동 실행 성공. 예약 실행은 내일 07:00 첫 확인 |
 | 22 | 상태 복원 | PASS (암호화 저장·복원·잘못된 키 거부) |
 | 23 | 전체 파이프라인 재시작 | PASS (07:00·12:40·19:40 3회 실행 → 게시 1회, 중단된 게시 재조정) |
 
