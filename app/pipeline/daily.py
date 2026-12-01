@@ -226,8 +226,13 @@ def run_today(settings: Settings, db: Database, *, live: bool, gemini: GeminiCli
         summary.add(f"4. 작성: {pkg.writer} · 전개 {pkg.structure} · 형식 {pkg.format.value} · {'; '.join(pkg.notes)}")
     summary.content_id = cid
 
-    has_assets = db.one("SELECT COUNT(*) AS n FROM content_assets WHERE content_id = ?", (cid,))["n"]
-    if pkg.format != PostFormat.TEXT and not has_assets:
+    # Actions는 실행마다 서버가 바뀌어 이전 실행의 결과 파일(output/)이 없다. DB에 기록만 있고 파일이 없으면 다시 그린다
+    # (2026-12-02: 06:58 실행이 만든 카드를 07:00 이후 실행이 이어받다가 파일이 없어 업로드 실패).
+    rows = db.all("SELECT path, public_url FROM content_assets WHERE content_id = ?", (cid,))
+    missing = [r for r in rows if not r["public_url"] and not Path(r["path"]).exists()]
+    if pkg.format != PostFormat.TEXT and (not rows or missing):
+        if missing:
+            summary.add(f"이전 실행의 결과 파일 {len(missing)}개 없음 → 같은 레이아웃으로 다시 렌더")
         for n in step_render(settings, db, pkg):
             summary.add(n)
         summary.add(f"5. 렌더: {pkg.format.value} {pkg.layout}/{pkg.palette}")

@@ -481,3 +481,21 @@ def test_dispatch_skips_when_published_or_running():
     assert mod.run("o/r", runner=running, now=now_) == (0, "already_running")
     denied = lambda a: (1, "", "HTTP 403") if "runs" in a[-1] else (1, "", "404")
     assert mod.run("o/r", runner=denied, now=now_)[0] == 2
+
+
+def test_resume_rerenders_missing_files(settings, db, fake, public_host, monkeypatch):
+    """2026-12-02 장애 재현: 06:58 실행이 만든 콘텐츠를 다음 실행(새 서버, output 없음)이 이어받아도 다시 렌더해 게시한다."""
+    import shutil
+
+    from app.pipeline.daily import run_today
+
+    monkeypatch.setenv("THREADS_PUBLISH_ENABLED", "true")
+    monkeypatch.setenv("ISSUEFLOW_NOW", now().replace(hour=6, minute=58).isoformat())
+    kw = dict(live=True, client=fake.client(), host=public_host, offline_research=True, sleep=lambda s: None)
+    s1 = run_today(settings, db, **kw, force_format=PostFormat.CAROUSEL)
+    assert s1.status == "WAITING" and not fake.posts
+    shutil.rmtree(settings.output_dir)  # 다음 실행은 다른 서버
+    monkeypatch.setenv("ISSUEFLOW_NOW", now().replace(hour=7, minute=40).isoformat())
+    s2 = run_today(settings, db, **kw)
+    assert s2.status == "PUBLISHED", s2.steps
+    assert any("다시 렌더" in x for x in s2.steps) and len(fake.posts) == 1

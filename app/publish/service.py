@@ -185,8 +185,9 @@ class PublishService:
                 log.warning("게시 일시 오류 → %.0f초 뒤 재시도 (%d/%d): %s", wait, attempt, max_attempts, exc)
                 self.db.execute("UPDATE publish_queue SET attempts = attempts + 1 WHERE id = ?", (qid,))
                 self.sleep(wait)
-            except (HostError, HostQuotaExceeded) as exc:
-                kind = ErrorKind.QUOTA if isinstance(exc, HostQuotaExceeded) else ErrorKind.TRANSIENT
+            except (HostError, HostQuotaExceeded, OSError) as exc:  # OSError: 결과 파일 없음 등 → 기록하고 실패 처리
+                kind = (ErrorKind.QUOTA if isinstance(exc, HostQuotaExceeded)
+                        else ErrorKind.MEDIA if isinstance(exc, OSError) else ErrorKind.TRANSIENT)
                 last = PublishError(str(exc), kind)
                 self._attempt(qid, "media_host", "error", str(exc), kind.value)
                 break
