@@ -12,7 +12,7 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 
 ---
 
-## 1. 현재 상태 (2026-11-30)
+## 1. 현재 상태 (2026-12-01)
 
 | 영역 | 내용 | 상태 |
 |---|---|---|
@@ -22,14 +22,14 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 품질·정책 검사 | 길이(이모지 UTF-8 바이트)·Hook·질문 마무리·제목-본문 일치·반대 관점·카드 순서·유형 요건 / 집단 비하·일반화·명예훼손·허위 뉴스 형식·댓글 강요·개인정보·**출처 없는 수치**·AI 표시. 실패하면 `REVIEW_REQUIRED` (게시 안 함) | PASS (시드 23개 × 3형식 전부 통과) |
 | 디자인 | 미니멀 에디토리얼 레이아웃 8종 × 팔레트 6종. 최근 3개 레이아웃 회피, 카드마다 다른 배경, 텍스트 넘침 = 렌더 실패(다른 레이아웃으로 재시도 → 그래도 넘치면 TEXT로 대체), PNG+JPG, 1080×1350 | PASS |
 | 영상 | 카드 → 1080×1920 · H.264 yuv420p · 30fps · AAC(무음) · faststart · 4초/장 + 0.6초 디졸브. ffmpeg로 규격 자동 검사, 실패 시 캐러셀로 대체 | PASS (로컬 9초) |
-| Threads 게시 | TEXT·IMAGE·CAROUSEL(자식 → 처리 확인 → 부모)·VIDEO, topic_tag, is_made_with_ai(캐러셀은 부모만), 게시 후 ID 조회 확인 | **CAROUSEL 실제 게시 PASS** (2026-12-01 09:36 KST, @lim_loni, media `18094434011243560`, 주제 태그 '결혼', 카드 7장) / TEXT·IMAGE·VIDEO 실게시 NOT_TESTED (모의 PASS) |
+| Threads 게시 | TEXT·IMAGE·CAROUSEL(자식 → 처리 확인 → 부모)·VIDEO, topic_tag, is_made_with_ai(캐러셀은 부모만), 게시 후 ID 조회 확인 | **CAROUSEL·TEXT·IMAGE 실제 게시 PASS** (2026-12-01, @lim_loni, 아래 13장) / VIDEO 실게시 NOT_TESTED (모의·로컬 규격 PASS) |
 | 중복 게시 방지 | 상태 머신 8단계, 타임아웃 시 재전송 대신 컨테이너 상태·최근 게시물 조회, DB 유실 시에도 Threads 최근 게시물 본문 지문으로 차단, 하루 1개 | PASS (모의: 타임아웃·5xx·중단 재시작·DB 유실·3회 실행) |
 | OAuth·토큰 | 인증 URL → 코드 → 단기 → 장기(60일) → 7일마다 자동 갱신, 갱신 토큰 암호화 보관, 만료 감지·경고 | **실제 연결 PASS** (Meta 앱 IssueFlow, @lim_loni, 장기 토큰 만료 2027-01-30, Actions `auth status` valid) / 자동 갱신 NOT_TESTED (발급 24시간 이후 첫 실행) |
 | 미디어 호스팅 | GitHub Pages(기본, 무료) / Cloudflare R2(선택) / local(dry-run). 덮어쓰기 금지, 무료 한도 초과 시 중단, 공개 URL 열림 확인 후 게시, 보관 14일 | **PASS** — Pages 활성화(https://logic-phantom.github.io/IssueFlow-/), 카드 7장 업로드 후 Threads가 가져감 |
-| 성과 분석 | 24h·72h·7일·누적 스냅샷, 계정 팔로워·클릭·조회, 미지원 지표 NULL, 표본 부족 판단 보류, 카테고리 가중치 ±20% 자동 조정(표본 8개 이상) | PASS (모의) / 실제 Insights NOT_TESTED |
+| 성과 분석 | 24h·72h·7일·누적 스냅샷, 계정 팔로워·클릭·조회, 미지원 지표 NULL, 표본 부족 판단 보류, 카테고리 가중치 ±20% 자동 조정(표본 8개 이상) | **실제 Insights 수집 PASS** (게시물 3개 누적 스냅샷·계정 지표, 오류 0) / 24h·72h 스냅샷은 시점 도래 후 확인 |
 | 대시보드 | `python -m app.main dashboard` → 오늘 콘텐츠·다음 게시·인증·사용량·검수·카드 넘기기·영상·성과·실행 버튼 | PASS (크롬에서 화면 확인) |
-| 자동 실행 | GitHub Actions `daily`(07:00 KST + 12:40·19:40 재시도), `insights`(09:10), `ci` | PASS — GitHub 서버에서 `ci` 109 passed (run 46385360792), `daily` dry-run 1~11단계 성공 (run 46385386564, 나눔 폰트·ffmpeg·ECOS 실조회·캐러셀 렌더) / 07:00 예약 실행 NOT_TESTED (내일 첫 실행) |
-| 테스트 | `python -m pytest -q` | **109 passed** (약 50초) |
+| 자동 실행 | GitHub Actions `daily`(07:00 KST + 12:40·19:40 재시도), `insights`(09:10), `ci` + Claude Cloud 07:00 정시 트리거 | PASS — `ci`·`daily`(dry-run·publish-now·test-post)·`insights` 모두 GitHub 서버에서 성공, 실행 간 암호화 DB 이어 쓰기 확인 / 07:00 예약 실행 NOT_TESTED (12-02 첫 실행) |
+| 테스트 | `python -m pytest -q` | **111 passed** (로컬 Windows·CI Ubuntu) |
 
 ---
 
@@ -135,6 +135,7 @@ python -m venv .venv; .venv\Scripts\activate; pip install -r requirements.txt; p
 | `queue` · `status` · `retry JOB_ID [--live]` | 게시 큐 / 운영 상태 / 재시도 (게시된 작업은 재게시 안 함) |
 | `analytics sync` · `analytics report` | 성과 수집(+가중치 조정) / 보고서 `reports/` |
 | `today [--live] [--ignore-window]` | 일일 전체 실행 (1~11단계) |
+| `testpost --format TEXT\|IMAGE\|CAROUSEL\|VIDEO` | 형식 지정 실제 테스트 게시 (게시 플래그 필요, 하루 한도 무시) |
 | `state restore\|save --dir .state` · `cleanup` · `dashboard` | 상태 입출력 / 오래된 공개 미디어 정리 / 대시보드 |
 
 종료 코드: 0 정상(게시·대기·SKIP), 1 설정 오류, 2 게시 실패, 3 검수 보류(REVIEW_REQUIRED).
@@ -210,9 +211,9 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 - 자동 답글·자동 팔로우·좋아요 기능은 없다. 댓글·공유 강요 문구는 차단.
 - 시드 추가: `config/topic_bank.yaml`에 항목 추가 (숫자 없이). 카테고리 추가: `config/categories.yaml`.
 
-## 10. 테스트 (2026-11-30, Windows 11 · Python 3.12)
+## 10. 테스트 (2026-12-01, Windows 11 · Ubuntu CI · Python 3.12)
 
-`python -m pytest -q` → **109 passed** (실제 외부 API 호출 없음: 가짜 Threads Graph API·ECOS·Gemini)
+`python -m pytest -q` → **111 passed** (실제 외부 API 호출 없음: 가짜 Threads Graph API·ECOS·Gemini). 실제 서비스 검증은 13장.
 
 | # | 완료 기준 | 결과 |
 |---|---|---|
@@ -226,22 +227,22 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 | 8 | AI 활용 표시 검사 | PASS (캐러셀 부모만) |
 | 9 | OAuth 인증 | PASS (실제) |
 | 10 | Threads Tester 계정 연결 | PASS (@lim_loni) |
-| 11~14 | TEXT·IMAGE·CAROUSEL·VIDEO 테스트 게시 | CAROUSEL 실제 PASS / TEXT·IMAGE·VIDEO 모의 PASS, 실제는 형식이 돌아오는 날 확인 |
+| 11~14 | TEXT·IMAGE·CAROUSEL·VIDEO 테스트 게시 | TEXT·IMAGE·CAROUSEL **실제 PASS** / VIDEO 모의 PASS, 실제 NOT_TESTED |
 | 15 | 실제 게시 ID 확인 | PASS (실제: 게시 후 조회로 ID·permalink 확인) |
 | 16 | 게시 타임아웃 시 중복 방지 | PASS |
 | 17 | API 오류 분류 | PASS |
 | 18 | Token 만료 감지 | PASS |
 | 19 | 무료 미디어 호스팅 한도 | PASS |
-| 20 | Insights 수집 | PASS (모의) / 실제 NOT_TESTED |
-| 21 | GitHub Actions 실행 | PASS — `ci`(Ubuntu 109 passed)·`daily` dry-run 수동 실행 성공. 예약 실행은 내일 07:00 첫 확인 |
-| 22 | 상태 복원 | PASS (암호화 저장·복원·잘못된 키 거부) |
+| 20 | Insights 수집 | PASS (실제: 게시물 3개·계정 지표 수집, profile views는 API 미지원으로 NULL) |
+| 21 | GitHub Actions 실행 | PASS (`ci`·`daily`·`insights` 실제 실행) / 07:00 예약 실행은 12-02 첫 확인 |
+| 22 | 상태 복원 | PASS (테스트 + 실제: 3번의 Actions 실행에 걸쳐 암호화 DB에 콘텐츠 3건·게시 기록·성과가 이어서 쌓임) |
 | 23 | 전체 파이프라인 재시작 | PASS (07:00·12:40·19:40 3회 실행 → 게시 1회, 중단된 게시 재조정) |
 
 실제 게시가 성공하지 않은 항목은 성공으로 기록하지 않았다.
 
 ## 11. GitHub Actions
 - `ci` — 푸시마다 Ubuntu에서 전체 테스트.
-- `daily` — 07:00·12:40·19:40 KST. mode: `today`(설정대로) · `dry-run` · `publish-now`(게시 시간 무시 테스트).
+- `daily` — 07:00·12:40·19:40 KST. mode: `today`(설정대로) · `dry-run` · `publish-now`(게시 시간 무시) · `test-post` + `format`(TEXT·IMAGE·CAROUSEL·VIDEO 지정 추가 게시, 하루 한도 무시 — 같은 콘텐츠 재게시는 여전히 차단). 로컬: `python -m app.main testpost --format TEXT`.
 - `insights` — 09:10 KST 성과 수집·보고서·공개 미디어 정리.
 - Variables: `THREADS_PUBLISH_ENABLED`(기본 false), `ISSUEFLOW_MEDIA_HOST`(기본 github_pages).
 
@@ -249,3 +250,43 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 - **FactBokAI (Instagram)**: cron 지연 → 게시 허용 시간·재시도 슬롯·정시 dispatch, state 브랜치 rebase 재시도, Meta 컨테이너 상태 폴링, 캡션 기준 중복 확인, 승인된 재료만 게시, PASS/NOT_TESTED 보고 규칙.
 - **StrangeRecords (YouTube)**: SQLite를 암호화해 state 브랜치에 보관, Gemini 429 즉시 중단, 검수 보류 종료 코드 3, 운영 요약.
 코드는 공유하지 않는 독립 프로젝트다.
+
+## 13. 작업 내역
+
+### 2026-11-30 — 설계·구현·검증
+- 원본 프롬프트(`쓰레드 자동화 프롬프트.md`)를 FactBokAI(Instagram)·StrangeRecords(YouTube) 운영 경험과 Threads 공식 문서(2026-11-30 확인)에 대조해 14개 항목을 바꿨다 (2장).
+- 독립 프로젝트로 전체 구현: 주제 선정·ECOS 자료 조사·작성 엔진(A~G)·품질/정책 검사·디자인 8종·영상·Threads 게시 상태 머신·OAuth·미디어 호스팅·Insights·대시보드·CLI·GitHub Actions 3종.
+- 디자인을 사용자 요청에 맞춰 "AI 포스터처럼 보이지 않는" 미니멀 에디토리얼로 조정 (그라데이션·글로우 없음, 형광펜 강조, 메타 라벨).
+- 테스트 109개(로컬·CI), 실제 ECOS 조회, 크롬에서 대시보드 확인, GitHub 서버에서 daily dry-run 성공.
+- 07:00 정시 트리거: Claude Cloud 예약 작업 생성 (7장).
+
+### 2026-12-01 — 실제 연결·게시
+| 시각(KST) | 작업 | 결과 |
+|---|---|---|
+| 09:2x | Meta 앱 **IssueFlow** 생성 (Threads API 이용 사례, 권한 3개, 리디렉션 URL, 연락처 dlacoaud96@gmail.com) | PASS |
+| 09:3x | Threads 테스터 @lim_loni 추가·수락 → OAuth로 장기 토큰 발급 (`.env`, 만료 2027-01-30) | PASS |
+| 09:33 | GitHub Secrets 5개 등록(값 비출력), Variables `THREADS_PUBLISH_ENABLED=true`, GitHub Pages 활성화 | PASS |
+| 09:36 | `daily` publish-now → **CAROUSEL** "신혼집이 결혼의 입장권이 된 사회" (7장, 태그 결혼, 기준금리 ECOS 출처) — media `18094434011243560` | PASS ([게시물](https://www.threads.com/@lim_loni/post/DgYtJ68munX2S_zgE-TLrW_D6VblpVyBYhRLW00)) |
+| 10:0x | `testpost` 명령·`test-post` 모드 추가 (형식 지정 테스트 게시) | 테스트 111 passed |
+| 10:0x | `daily` test-post TEXT → **TEXT** "월급은 그대로인데 생활비만 오른다" (태그 경제) — media `17896751640615940` | PASS ([게시물](https://www.threads.com/@lim_loni/post/DgYwK8JFg6Up2p962eNxCl6CDRPMaAea7PQpkc0)) |
+| 10:0x | `daily` test-post IMAGE → **IMAGE** "부모 지원을 받은 출발과 아닌 출발, 정말 같은 선일까" (1080×1350, 태그 빈부격차) — media `18145786354622454` | PASS ([게시물](https://www.threads.com/@lim_loni/post/DgYwaiokdmspD2cURV40TWZ4eAlvkA597PTpQg0)) |
+| 10:1x | `insights` 수동 실행 → 게시물 3개 누적 스냅샷·계정 지표, 오류 0 (새 게시물이라 값은 0) / 보고서 "판단 보류" | PASS |
+| 10:1x | state 브랜치 암호화 DB를 로컬에서 복호화해 확인: 콘텐츠 3건 PUBLISHED·media ID·성과 기록 일치, `status.json` = PUBLISHED | PASS |
+
+**전수 테스트 결과 (2026-12-01)**
+| 범위 | 결과 |
+|---|---|
+| 단위·통합 테스트 (`pytest`, 가짜 API) | 111 passed (Windows 로컬, Ubuntu CI) |
+| 실제 Threads 게시 | CAROUSEL·TEXT·IMAGE PASS / VIDEO NOT_TESTED |
+| 실제 게시 ID 확인·중복 방지 | 게시 후 조회로 ID·permalink 확인 PASS, 같은 날 추가 `today` 실행은 SKIP (설계상) |
+| 실제 Insights | PASS (24h·72h 스냅샷은 시점 도래 후 확인) |
+| GitHub Pages 공개 URL | PASS (카드 업로드 → Threads가 가져감) |
+| 상태 이어 쓰기 (암호화 DB) | PASS (Actions 4회 실행) |
+| 07:00 예약 실행·Claude Cloud 트리거 | NOT_TESTED — 2026-12-02 07:00 첫 실행 |
+| 토큰 자동 갱신 | NOT_TESTED — 발급 7일 뒤 첫 갱신 |
+
+**남은 확인 / 사람이 할 일**
+- 12-02 07:00 첫 자동 게시 확인 (Actions `daily` 요약 또는 Threads @lim_loni).
+- VIDEO 형식 실게시는 형식 비중(10%)에 따라 자동으로 돌아오거나, Actions → `daily` → `test-post` + `VIDEO`로 확인.
+- App Secret이 대화 기록에 남아 있다. 필요하면 Meta 앱에서 시크릿을 재설정하고 `.env`·GitHub Secret `THREADS_APP_SECRET`을 함께 바꾼다.
+- @fact.ssam 테스터 초대는 대기 중으로 남아 있다 (쓰지 않음).
