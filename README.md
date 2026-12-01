@@ -22,10 +22,10 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 품질·정책 검사 | 길이(이모지 UTF-8 바이트)·Hook·질문 마무리·제목-본문 일치·반대 관점·카드 순서·유형 요건 / 집단 비하·일반화·명예훼손·허위 뉴스 형식·댓글 강요·개인정보·**출처 없는 수치**·AI 표시. 실패하면 `REVIEW_REQUIRED` (게시 안 함) | PASS (시드 23개 × 3형식 전부 통과) |
 | 디자인 | 미니멀 에디토리얼 레이아웃 8종 × 팔레트 6종. 최근 3개 레이아웃 회피, 카드마다 다른 배경, 텍스트 넘침 = 렌더 실패(다른 레이아웃으로 재시도 → 그래도 넘치면 TEXT로 대체), PNG+JPG, 1080×1350 | PASS |
 | 영상 | 카드 → 1080×1920 · H.264 yuv420p · 30fps · AAC(무음) · faststart · 4초/장 + 0.6초 디졸브. ffmpeg로 규격 자동 검사, 실패 시 캐러셀로 대체 | PASS (로컬 9초) |
-| Threads 게시 | TEXT·IMAGE·CAROUSEL(자식 → 처리 확인 → 부모)·VIDEO, topic_tag, is_made_with_ai(캐러셀은 부모만), 게시 후 ID 조회 확인 | PASS (모의 Graph API) / **실제 게시 NOT_TESTED — 토큰 필요** |
+| Threads 게시 | TEXT·IMAGE·CAROUSEL(자식 → 처리 확인 → 부모)·VIDEO, topic_tag, is_made_with_ai(캐러셀은 부모만), 게시 후 ID 조회 확인 | **CAROUSEL 실제 게시 PASS** (2026-12-01 09:36 KST, @lim_loni, media `18094434011243560`, 주제 태그 '결혼', 카드 7장) / TEXT·IMAGE·VIDEO 실게시 NOT_TESTED (모의 PASS) |
 | 중복 게시 방지 | 상태 머신 8단계, 타임아웃 시 재전송 대신 컨테이너 상태·최근 게시물 조회, DB 유실 시에도 Threads 최근 게시물 본문 지문으로 차단, 하루 1개 | PASS (모의: 타임아웃·5xx·중단 재시작·DB 유실·3회 실행) |
-| OAuth·토큰 | 인증 URL → 코드 → 단기 → 장기(60일) → 7일마다 자동 갱신, 갱신 토큰 암호화 보관, 만료 감지·경고 | PASS (모의) / 실제 Meta 연결 NOT_TESTED |
-| 미디어 호스팅 | GitHub Pages(기본, 무료) / Cloudflare R2(선택) / local(dry-run). 덮어쓰기 금지, 무료 한도 초과 시 중단, 공개 URL 열림 확인 후 게시, 보관 14일 | PASS (모의) / Pages 실제 배포 **BLOCKED — Pages 활성화 필요** |
+| OAuth·토큰 | 인증 URL → 코드 → 단기 → 장기(60일) → 7일마다 자동 갱신, 갱신 토큰 암호화 보관, 만료 감지·경고 | **실제 연결 PASS** (Meta 앱 IssueFlow, @lim_loni, 장기 토큰 만료 2027-01-30, Actions `auth status` valid) / 자동 갱신 NOT_TESTED (발급 24시간 이후 첫 실행) |
+| 미디어 호스팅 | GitHub Pages(기본, 무료) / Cloudflare R2(선택) / local(dry-run). 덮어쓰기 금지, 무료 한도 초과 시 중단, 공개 URL 열림 확인 후 게시, 보관 14일 | **PASS** — Pages 활성화(https://logic-phantom.github.io/IssueFlow-/), 카드 7장 업로드 후 Threads가 가져감 |
 | 성과 분석 | 24h·72h·7일·누적 스냅샷, 계정 팔로워·클릭·조회, 미지원 지표 NULL, 표본 부족 판단 보류, 카테고리 가중치 ±20% 자동 조정(표본 8개 이상) | PASS (모의) / 실제 Insights NOT_TESTED |
 | 대시보드 | `python -m app.main dashboard` → 오늘 콘텐츠·다음 게시·인증·사용량·검수·카드 넘기기·영상·성과·실행 버튼 | PASS (크롬에서 화면 확인) |
 | 자동 실행 | GitHub Actions `daily`(07:00 KST + 12:40·19:40 재시도), `insights`(09:10), `ci` | PASS — GitHub 서버에서 `ci` 109 passed (run 46385360792), `daily` dry-run 1~11단계 성공 (run 46385386564, 나눔 폰트·ffmpeg·ECOS 실조회·캐러셀 렌더) / 07:00 예약 실행 NOT_TESTED (내일 첫 실행) |
@@ -141,7 +141,21 @@ python -m venv .venv; .venv\Scripts\activate; pip install -r requirements.txt; p
 
 ---
 
-## 6. 매일 07:00 자동 게시를 켜는 순서 (사람이 할 일)
+## 6. 운영 설정 현황 (2026-12-01 완료)
+
+| 항목 | 값 |
+|---|---|
+| Meta 앱 | IssueFlow (개발 모드, Threads 앱 ID 3033525937047044, 리디렉션 `https://localhost:8765/callback`) |
+| 게시 계정 | Threads **@lim_loni** (Threads 테스터 수락). @fact.ssam 초대는 대기 중으로 남아 있음 (쓰지 않음) |
+| GitHub Secrets | THREADS_ACCESS_TOKEN · THREADS_USER_ID · STATE_DB_KEY · THREADS_APP_ID · THREADS_APP_SECRET |
+| GitHub Variables | THREADS_PUBLISH_ENABLED=true |
+| GitHub Pages | gh-pages 브랜치 → https://logic-phantom.github.io/IssueFlow-/ |
+| 정시 트리거 | Claude Cloud 예약 작업 07:00 KST (7장) + GitHub schedule 백업 |
+
+`STATE_DB_KEY`는 로컬 `.env`와 GitHub Secret에만 있다. 잃어버리면 state 브랜치의 이력을 복원할 수 없으니 따로 보관해 둔다.
+게시를 멈추려면 Variables의 `THREADS_PUBLISH_ENABLED`를 `false`로 바꾼다.
+
+### 처음부터 다시 설정할 때의 순서
 
 PC를 끄고도 돌려면 아래를 한 번만 하면 된다. 1~5를 마치기 전까지 Actions는 **dry-run(만들기만)** 으로 돈다.
 
@@ -210,10 +224,10 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 | 6 | 카드뉴스 순서 검사 | PASS |
 | 7 | 영상 코덱·규격 검사 | PASS (실제 ffmpeg 인코딩) |
 | 8 | AI 활용 표시 검사 | PASS (캐러셀 부모만) |
-| 9 | OAuth 인증 | PASS (모의) / 실제 NOT_TESTED |
-| 10 | Threads Tester 계정 연결 | NOT_TESTED — 6장 1~3 필요 |
-| 11~14 | TEXT·IMAGE·CAROUSEL·VIDEO 테스트 게시 | PASS (모의) / 실제 NOT_TESTED |
-| 15 | 실제 게시 ID 확인 | PASS (모의) / 실제 NOT_TESTED |
+| 9 | OAuth 인증 | PASS (실제) |
+| 10 | Threads Tester 계정 연결 | PASS (@lim_loni) |
+| 11~14 | TEXT·IMAGE·CAROUSEL·VIDEO 테스트 게시 | CAROUSEL 실제 PASS / TEXT·IMAGE·VIDEO 모의 PASS, 실제는 형식이 돌아오는 날 확인 |
+| 15 | 실제 게시 ID 확인 | PASS (실제: 게시 후 조회로 ID·permalink 확인) |
 | 16 | 게시 타임아웃 시 중복 방지 | PASS |
 | 17 | API 오류 분류 | PASS |
 | 18 | Token 만료 감지 | PASS |
