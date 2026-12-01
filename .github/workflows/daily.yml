@@ -13,10 +13,15 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "today (설정대로) | dry-run (만들기만) | publish-now (게시 시간 무시, 수동 테스트 게시)"
+        description: "today (설정대로) | dry-run (만들기만) | publish-now (게시 시간 무시) | test-post (아래 형식으로 추가 테스트 게시, 하루 한도 무시)"
         default: today
         type: choice
-        options: [today, dry-run, publish-now]
+        options: [today, dry-run, publish-now, test-post]
+      format:
+        description: "test-post 전용 게시 형식"
+        default: TEXT
+        type: choice
+        options: [TEXT, IMAGE, CAROUSEL, VIDEO]
 
 concurrency:
   group: issueflow-state        # daily·insights가 같은 암호화 DB를 쓰므로 순서대로 실행
@@ -32,6 +37,7 @@ jobs:
     env:
       PYTHONUTF8: "1"
       MODE: ${{ github.event.inputs.mode || 'today' }}
+      FORMAT: ${{ github.event.inputs.format || 'TEXT' }}
       THREADS_PUBLISH_ENABLED: ${{ vars.THREADS_PUBLISH_ENABLED || 'false' }}
       ISSUEFLOW_MEDIA_HOST: ${{ vars.ISSUEFLOW_MEDIA_HOST || 'github_pages' }}
       STATE_DB_KEY: ${{ secrets.STATE_DB_KEY }}
@@ -89,6 +95,7 @@ jobs:
           case "$MODE" in
             dry-run)     THREADS_PUBLISH_ENABLED=false python -m app.main today ;;
             publish-now) python -m app.main today --live --ignore-window ;;
+            test-post)   python -m app.main testpost --format "$FORMAT" ;;
             *)           python -m app.main today --live ;;
           esac
 

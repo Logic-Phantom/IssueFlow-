@@ -321,6 +321,45 @@ def cmd_retry(a) -> int:
     return 0 if res.status in ("PUBLISHED", "READY", "SKIPPED") else 2
 
 
+def cmd_testpost(a) -> int:
+    """형식을 지정한 실제 테스트 게시 (하루 1개 한도·게시 시간 무시). 검수 통과한 것만 올린다."""
+    from app.media_host.base import get_host
+    from app.pipeline.daily import make_client, step_check, step_generate, step_render
+    from app.publish.service import PublishService
+
+    s, db = get_settings(), _db()
+    if not s.publishing_enabled:
+        print("THREADS_PUBLISH_ENABLED=false → 테스트 게시를 하지 않습니다.")
+        return 1
+    client = make_client(s, db)
+    if client is None:
+        print("::error::THREADS_ACCESS_TOKEN 없음")
+        return 1
+    fmt = PostFormat(a.format)
+    host = get_host(s)
+    ok, why = host.available()
+    if fmt != PostFormat.TEXT and not (ok and host.is_public):
+        print(f"::error::{fmt.value} 테스트에는 공개 미디어 호스팅이 필요합니다: {why}")
+        return 1
+    cid, pkg = step_generate(s, db, today_kst(), _gemini(db), True, force_format=fmt)
+    if pkg.format != PostFormat.TEXT:
+        for n in step_render(s, db, pkg):
+            print(n)
+    if pkg.format != fmt:
+        print(f"::error::요청 형식 {fmt.value}가 {pkg.format.value}로 대체됨 (렌더 실패)")
+        return 2
+    qr, pr = step_check(s, db, pkg)
+    print(f"[{pkg.format.value}] {pkg.draft.title} · {qr.summary()} · {pr.summary()}")
+    if not (qr.passed and pr.passed):
+        return 3
+    db.log("INFO", "test_post", f"content {cid} format {fmt.value}")
+    res = PublishService(s, db, client, host).publish(cid, live=True, force_daily=True)
+    line = f"테스트 게시 {fmt.value}: {res.status} {res.media_id} {res.permalink} — {res.detail}"
+    print(line)
+    _gh_summary([f"## IssueFlow test-post · {fmt.value} · **{res.status}**", "", f"- {pkg.draft.title}", f"- {line}"])
+    return 0 if res.status == "PUBLISHED" else 2
+
+
 def cmd_today(a) -> int:
     from app.pipeline.daily import make_client, run_today
     from app.publish.oauth import TokenManager
@@ -417,6 +456,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("job_id", type=int)
     sp.add_argument("--live", action="store_true")
     sp.add_argument("--force", action="store_true")
+    sp = sub.add_parser("testpost", help="형식 지정 실제 테스트 게시 (하루 한도 무시)")
+    sp.add_argument("--format", required=True, choices=[f.value for f in PostFormat])
     sp = sub.add_parser("today")
     sp.add_argument("--live", action="store_true", help="THREADS_PUBLISH_ENABLED=true 일 때만 실제 게시")
     sp.add_argument("--ignore-window", action="store_true")
@@ -433,7 +474,7 @@ def build_parser() -> argparse.ArgumentParser:
 COMMANDS = {
     "init": cmd_init, "doctor": cmd_doctor, "auth": cmd_auth, "topic": cmd_topic, "generate": cmd_generate,
     "render": cmd_render, "preview": cmd_preview, "check": cmd_check, "publish": cmd_publish, "queue": cmd_queue,
-    "status": cmd_status, "analytics": cmd_analytics, "retry": cmd_retry, "today": cmd_today, "state": cmd_state,
+    "status": cmd_status, "analytics": cmd_analytics, "retry": cmd_retry, "today": cmd_today, "testpost": cmd_testpost, "state": cmd_state,
     "cleanup": cmd_cleanup, "dashboard": cmd_dashboard,
 }
 

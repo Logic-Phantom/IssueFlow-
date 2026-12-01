@@ -206,3 +206,20 @@ def test_no_public_host_blocks_media_post(settings, db, fake, live):
 def test_error_classification(status, body, kind):
     """완료 기준 17."""
     assert classify(status, body) == kind
+
+
+def test_force_daily_allows_test_post(settings, db, fake, public_host, live):
+    """testpost 명령용: 하루 한도를 넘겨 다른 콘텐츠를 올릴 수 있지만, 같은 콘텐츠 재게시는 여전히 막힌다."""
+    svc = _svc(settings, db, fake, public_host)
+    c1 = _make(settings, db, PostFormat.TEXT)
+    assert svc.publish(c1, live=True).status == "PUBLISHED"
+    c2 = _make(settings, db, PostFormat.IMAGE)
+    assert svc.publish(c2, live=True, force_daily=True).status == "PUBLISHED"
+    assert svc.publish(c2, live=True, force_daily=True).status == "SKIPPED"
+    assert len(fake.posts) == 2
+
+
+def test_testpost_cli_refuses_when_flag_off(settings):
+    from app.main import main
+
+    assert main(["testpost", "--format", "TEXT"]) == 1
