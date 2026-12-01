@@ -29,7 +29,7 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 성과 분석 | 24h·72h·7일·누적 스냅샷, 계정 팔로워·클릭·조회, 미지원 지표 NULL, 표본 부족 판단 보류, 카테고리 가중치 ±20% 자동 조정(표본 8개 이상) | **실제 Insights 수집 PASS** (게시물 3개 누적 스냅샷·계정 지표, 오류 0) / 24h·72h 스냅샷은 시점 도래 후 확인 |
 | 대시보드 | `python -m app.main dashboard` → 오늘 콘텐츠·다음 게시·인증·사용량·검수·카드 넘기기·영상·성과·실행 버튼 | PASS (크롬에서 화면 확인) |
 | 자동 실행 | GitHub Actions `daily`(07:00 KST + 12:40·19:40 재시도), `insights`(09:10), `ci` + Claude Cloud 07:00 정시 트리거 | PASS — `ci`·`daily`(dry-run·publish-now·test-post)·`insights` 모두 GitHub 서버에서 성공, 실행 간 암호화 DB 이어 쓰기 확인 / 07:00 예약 실행 NOT_TESTED (12-02 첫 실행) |
-| 테스트 | `python -m pytest -q` | **111 passed** (로컬 Windows·CI Ubuntu) |
+| 테스트 | `python -m pytest -q` | **115 passed** (로컬 Windows·CI Ubuntu) |
 
 ---
 
@@ -147,7 +147,7 @@ python -m venv .venv; .venv\Scripts\activate; pip install -r requirements.txt; p
 | 항목 | 값 |
 |---|---|
 | Meta 앱 | IssueFlow (개발 모드, Threads 앱 ID 3033525937047044, 리디렉션 `https://localhost:8765/callback`) |
-| 게시 계정 | Threads **@lim_loni** (Threads 테스터 수락). @fact.ssam 초대는 대기 중으로 남아 있음 (쓰지 않음) |
+| 게시 계정 | Threads **@issue.plow** (구 @lim_loni, Threads 테스터 수락). @fact.ssam 초대는 대기 중으로 남아 있음 (쓰지 않음) |
 | GitHub Secrets | THREADS_ACCESS_TOKEN · THREADS_USER_ID · STATE_DB_KEY · THREADS_APP_ID · THREADS_APP_SECRET |
 | GitHub Variables | THREADS_PUBLISH_ENABLED=true |
 | GitHub Pages | gh-pages 브랜치 → https://logic-phantom.github.io/IssueFlow-/ |
@@ -213,7 +213,7 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 
 ## 10. 테스트 (2026-12-01, Windows 11 · Ubuntu CI · Python 3.12)
 
-`python -m pytest -q` → **111 passed** (실제 외부 API 호출 없음: 가짜 Threads Graph API·ECOS·Gemini). 실제 서비스 검증은 13장.
+`python -m pytest -q` → **115 passed** (실제 외부 API 호출 없음: 가짜 Threads Graph API·ECOS·Gemini). 실제 서비스 검증은 13장.
 
 | # | 완료 기준 | 결과 |
 |---|---|---|
@@ -290,3 +290,20 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 - VIDEO 형식 실게시는 형식 비중(10%)에 따라 자동으로 돌아오거나, Actions → `daily` → `test-post` + `VIDEO`로 확인.
 - App Secret이 대화 기록에 남아 있다. 필요하면 Meta 앱에서 시크릿을 재설정하고 `.env`·GitHub Secret `THREADS_APP_SECRET`을 함께 바꾼다.
 - @fact.ssam 테스터 초대는 대기 중으로 남아 있다 (쓰지 않음).
+
+### 2026-12-02 — 07:00 게시 누락 장애와 수정
+| 시각(KST) | 내용 |
+|---|---|
+| 06:58 | GitHub 예약 실행이 **정각보다 일찍** 시작 → 콘텐츠 4 "데이트 비용, 누가 내느냐보다 중요한 것"을 만들고 07:00 전이라 `WAITING`(게시 대기)로 종료 (설계대로지만 결과적으로 누락) |
+| 07:03 | Claude Cloud 정시 트리거 실행 → `dispatch_daily.py`가 쓰던 `gh run list`·`gh workflow run`이 내부적으로 **GitHub GraphQL**을 호출 → 클라우드 세션에서 403 → dispatch 안 됨 (`config_error`, 푸시 알림 발송). 지시문의 `\|\| python` 대체 실행으로 스크립트가 두 번 돌았음 (둘 다 실패라 영향 없음) |
+| 08:41 | 수동 복구 1차 실패: 06:58 실행이 만든 카드 이미지 파일은 그 서버와 함께 사라졌는데 DB에는 렌더 완료로 남아 있어 업로드 단계에서 `FileNotFoundError` |
+| 08:45 | 수정 3건 배포 후 복구 → **CAROUSEL 게시 PASS** — media `17951378139420338` ([게시물](https://www.threads.com/@issue.plow/post/DgbMRLilV0r1gceGUnVvHzwioaOCuoG9CgMTlE0)) |
+
+수정 내용
+1. `scripts/dispatch_daily.py`를 **REST API(`gh api`)만** 쓰도록 변경 (실행 목록 `actions/workflows/daily.yml/runs`, 시작 `.../dispatches`). 로컬에서 같은 스크립트로 실제 dispatch PASS.
+2. `today --wait-window 45`: 예약 실행이 07:00 전 45분 안에 도착하면 **07:00까지 기다렸다가** 게시 (daily.yml 기본 모드에 적용).
+3. 같은 날 콘텐츠를 이어서 처리할 때 결과 파일이 없으면 **같은 레이아웃으로 다시 렌더**. 업로드 중 파일 오류는 잡아서 `MEDIA` 실패로 기록.
+4. 클라우드 트리거 지시문: 파이썬 경로를 한 번에 고르고 실패해도 재실행하지 않도록 수정.
+5. 재발 방지 테스트 4개 (REST 전용 dispatch·이미 게시/진행 중 SKIP·조기 도착 대기·파일 없는 이어받기) → **115 passed**.
+
+참고: 게시 계정의 Threads 사용자 이름이 @lim_loni → **@issue.plow**로 바뀌어 있다 (같은 user_id, 토큰 그대로 유효).
