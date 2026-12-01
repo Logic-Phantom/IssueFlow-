@@ -364,8 +364,17 @@ def cmd_today(a) -> int:
     from app.pipeline.daily import make_client, run_today
     from app.publish.oauth import TokenManager
 
+    import time
+
+    from app.scheduler.scheduler import wait_seconds_before_start
+
     s, db = get_settings(), _db()
     live = bool(a.live) and s.publishing_enabled
+    if live and a.wait_window:
+        wait = wait_seconds_before_start(s, a.wait_window)
+        if wait:
+            print(f"게시 시각 전 도착 → {wait / 60:.1f}분 기다렸다가 진행합니다")
+            time.sleep(wait)
     client = None
     if live:
         tm = TokenManager(s, db)
@@ -462,6 +471,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--live", action="store_true", help="THREADS_PUBLISH_ENABLED=true 일 때만 실제 게시")
     sp.add_argument("--ignore-window", action="store_true")
     sp.add_argument("--offline", action="store_true")
+    sp.add_argument("--wait-window", type=float, default=0, help="게시 시각 N분 전 안에 도착하면 그때까지 기다림")
     sp = sub.add_parser("state")
     sp.add_argument("action", choices=["restore", "save"])
     sp.add_argument("--dir", default=".state")

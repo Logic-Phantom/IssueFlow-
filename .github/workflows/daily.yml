@@ -96,7 +96,7 @@ jobs:
             dry-run)     THREADS_PUBLISH_ENABLED=false python -m app.main today ;;
             publish-now) python -m app.main today --live --ignore-window ;;
             test-post)   python -m app.main testpost --format "$FORMAT" ;;
-            *)           python -m app.main today --live ;;
+            *)           python -m app.main today --live --wait-window 45 ;;
           esac
 
       - name: 성과 수집 (보조, 실패해도 계속)

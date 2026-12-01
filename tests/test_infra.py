@@ -426,3 +426,58 @@ def test_github_pages_not_enabled_falls_back(settings, tmp_path, monkeypatch):
     monkeypatch.setattr(github_pages.httpx, "head", lambda *a, **k: httpx.Response(404))
     ok, why = GitHubPagesHost(settings).available()
     assert not ok and "Pages" in why and (pages / "pages-check.txt").exists()
+
+
+def test_early_cron_waits_until_start(settings):
+    from app.scheduler.scheduler import wait_seconds_before_start
+
+    base = now()
+    assert 115 <= wait_seconds_before_start(settings, 45, base.replace(hour=6, minute=58, second=0)) <= 130
+    assert wait_seconds_before_start(settings, 45, base.replace(hour=5, minute=0)) == 0  # 너무 이르면 기다리지 않음
+    assert wait_seconds_before_start(settings, 45, base.replace(hour=7, minute=1)) == 0
+
+
+def _load_dispatch():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("dispatch_daily", ROOT / "scripts" / "dispatch_daily.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_dispatch_uses_rest_only_and_dispatches():
+    """2026-12-02 장애 재발 방지: GraphQL을 쓰는 gh run list / gh workflow run 대신 gh api(REST)만 쓴다."""
+    from datetime import datetime, timezone
+
+    mod = _load_dispatch()
+    calls = []
+
+    def runner(args):
+        calls.append(args)
+        if "status.json" in args[-1]:
+            return 0, '{"date": "2026-12-01", "status": "PUBLISHED"}', ""
+        if args[-1].endswith("runs?per_page=10"):
+            return 0, json.dumps({"workflow_runs": [{"created_at": "2026-12-01T21:54:32Z", "status": "completed"}]}), ""
+        return 0, "", ""
+    now_ = datetime(2026, 12, 1, 22, 3, tzinfo=timezone.utc)
+    code, msg = mod.run("o/r", runner=runner, now=now_)
+    assert (code, msg) == (0, "dispatched")
+    assert all(c[0] == "api" for c in calls)  # REST만
+    assert calls[-1][:3] == ["api", "-X", "POST"] and "inputs[mode]=today" in calls[-1]
+
+
+def test_dispatch_skips_when_published_or_running():
+    from datetime import datetime, timezone
+
+    mod = _load_dispatch()
+    now_ = datetime(2026, 12, 1, 22, 3, tzinfo=timezone.utc)
+    pub = lambda a: (0, '{"date": "2026-12-02", "status": "PUBLISHED"}', "") if "status.json" in a[-1] else (0, "{}", "")
+    assert mod.run("o/r", runner=pub, now=now_) == (0, "already_published")
+    def running(a):
+        if "status.json" in a[-1]:
+            return 1, "", "404"
+        return 0, json.dumps({"workflow_runs": [{"created_at": "2026-12-01T22:01:00Z", "status": "in_progress"}]}), ""
+    assert mod.run("o/r", runner=running, now=now_) == (0, "already_running")
+    denied = lambda a: (1, "", "HTTP 403") if "runs" in a[-1] else (1, "", "404")
+    assert mod.run("o/r", runner=denied, now=now_)[0] == 2

@@ -34,6 +34,15 @@ def publish_window(settings: Settings, at: datetime | None = None) -> WindowDeci
     return WindowDecision(True, "게시 허용 시간", start.isoformat())
 
 
+def wait_seconds_before_start(settings: Settings, max_minutes: float, at: datetime | None = None) -> float:
+    """게시 시각 직전(max_minutes 이내)에 일찍 도착한 실행이 기다릴 초. 해당 없으면 0.
+    GitHub cron은 정각보다 몇 분 일찍 시작하기도 한다 (2026-12-02: 06:58 KST 시작 → 게시 대기로 끝남)."""
+    t = at or now()
+    start = hhmm_today(str(settings.get("schedule.daily_time", "07:00")), t)
+    gap = (start - t).total_seconds()
+    return gap + 5 if 0 < gap <= max_minutes * 60 else 0.0
+
+
 def next_publish_at(settings: Settings, published_today: bool, at: datetime | None = None) -> str:
     """대시보드 표시용 다음 게시 시각."""
     t = at or now()
