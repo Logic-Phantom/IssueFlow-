@@ -22,7 +22,7 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 품질·정책 검사 | 길이(이모지 UTF-8 바이트)·Hook·질문 마무리·제목-본문 일치·반대 관점·카드 순서·유형 요건 / 집단 비하·일반화·명예훼손·허위 뉴스 형식·댓글 강요·개인정보·**출처 없는 수치**·AI 표시. 실패하면 `REVIEW_REQUIRED` (게시 안 함) | PASS (시드 23개 × 3형식 전부 통과) |
 | 디자인 | 미니멀 에디토리얼 레이아웃 8종 × 팔레트 6종. 최근 3개 레이아웃 회피, 카드마다 다른 배경, 텍스트 넘침 = 렌더 실패(다른 레이아웃으로 재시도 → 그래도 넘치면 TEXT로 대체), PNG+JPG, 1080×1350 | PASS |
 | 영상 | 카드 → 1080×1920 · H.264 yuv420p · 30fps · AAC(무음) · faststart · 4초/장 + 0.6초 디졸브. ffmpeg로 규격 자동 검사, 실패 시 캐러셀로 대체 | PASS (로컬 9초) |
-| Threads 게시 | TEXT·IMAGE·CAROUSEL(자식 → 처리 확인 → 부모)·VIDEO, topic_tag, is_made_with_ai(캐러셀은 부모만), 게시 후 ID 조회 확인 | **CAROUSEL·TEXT·IMAGE 실제 게시 PASS** (2026-12-01, @lim_loni, 아래 13장) / VIDEO 실게시 NOT_TESTED (모의·로컬 규격 PASS) |
+| Threads 게시 | TEXT·IMAGE·CAROUSEL(자식 → 처리 확인 → 부모)·VIDEO, topic_tag, is_made_with_ai(캐러셀은 부모만), 게시 후 ID 조회 확인 | **4개 형식 모두 실제 게시 PASS** — CAROUSEL·TEXT·IMAGE(12-01), VIDEO(12-02) / 13장 |
 | 중복 게시 방지 | 상태 머신 8단계, 타임아웃 시 재전송 대신 컨테이너 상태·최근 게시물 조회, DB 유실 시에도 Threads 최근 게시물 본문 지문으로 차단, 하루 1개 | PASS (모의: 타임아웃·5xx·중단 재시작·DB 유실·3회 실행) |
 | OAuth·토큰 | 인증 URL → 코드 → 단기 → 장기(60일) → 7일마다 자동 갱신, 갱신 토큰 암호화 보관, 만료 감지·경고 | **실제 연결 PASS** (Meta 앱 IssueFlow, @lim_loni, 장기 토큰 만료 2027-01-30, Actions `auth status` valid) / 자동 갱신 NOT_TESTED (발급 24시간 이후 첫 실행) |
 | 미디어 호스팅 | GitHub Pages(기본, 무료) / Cloudflare R2(선택) / local(dry-run). 덮어쓰기 금지, 무료 한도 초과 시 중단, 공개 URL 열림 확인 후 게시, 보관 14일 | **PASS** — Pages 활성화(https://logic-phantom.github.io/IssueFlow-/), 카드 7장 업로드 후 Threads가 가져감 |
@@ -227,7 +227,7 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 | 8 | AI 활용 표시 검사 | PASS (캐러셀 부모만) |
 | 9 | OAuth 인증 | PASS (실제) |
 | 10 | Threads Tester 계정 연결 | PASS (@lim_loni) |
-| 11~14 | TEXT·IMAGE·CAROUSEL·VIDEO 테스트 게시 | TEXT·IMAGE·CAROUSEL **실제 PASS** / VIDEO 모의 PASS, 실제 NOT_TESTED |
+| 11~14 | TEXT·IMAGE·CAROUSEL·VIDEO 테스트 게시 | **4개 형식 모두 실제 PASS** |
 | 15 | 실제 게시 ID 확인 | PASS (실제: 게시 후 조회로 ID·permalink 확인) |
 | 16 | 게시 타임아웃 시 중복 방지 | PASS |
 | 17 | API 오류 분류 | PASS |
@@ -277,7 +277,7 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 | 범위 | 결과 |
 |---|---|
 | 단위·통합 테스트 (`pytest`, 가짜 API) | 111 passed (Windows 로컬, Ubuntu CI) |
-| 실제 Threads 게시 | CAROUSEL·TEXT·IMAGE PASS / VIDEO NOT_TESTED |
+| 실제 Threads 게시 | CAROUSEL·TEXT·IMAGE PASS / VIDEO PASS (12-02) |
 | 실제 게시 ID 확인·중복 방지 | 게시 후 조회로 ID·permalink 확인 PASS, 같은 날 추가 `today` 실행은 SKIP (설계상) |
 | 실제 Insights | PASS (24h·72h 스냅샷은 시점 도래 후 확인) |
 | GitHub Pages 공개 URL | PASS (카드 업로드 → Threads가 가져감) |
@@ -307,3 +307,8 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 5. 재발 방지 테스트 4개 (REST 전용 dispatch·이미 게시/진행 중 SKIP·조기 도착 대기·파일 없는 이어받기) → **115 passed**.
 
 참고: 게시 계정의 Threads 사용자 이름이 @lim_loni → **@issue.plow**로 바뀌어 있다 (같은 user_id, 토큰 그대로 유효).
+
+### 2026-12-02 — VIDEO 실제 테스트 게시
+- `daily` test-post VIDEO (run 46774150056) → "결혼식은 하루인데 비용은 왜 몇 년치일까" 1080×1920 H.264/AAC 세로 영상 — media `18144724099744384` ([게시물](https://www.threads.com/@issue.plow/post/DgbNaWVJ0Y8oqtGpGsnFzF5sneyiab5lfbtkhI0)) **PASS**
+- 확인: Threads API 조회 결과 `media_type=VIDEO`, Threads CDN mp4로 처리 완료. 최근 게시물 목록에 VIDEO·CAROUSEL_ALBUM×2·IMAGE·TEXT_POST 5개 모두 존재.
+- 이로써 완료 기준 11~14(TEXT·IMAGE·CAROUSEL·VIDEO 테스트 게시) 모두 실제 PASS.
