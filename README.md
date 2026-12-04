@@ -23,14 +23,14 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 디자인 | 미니멀 에디토리얼 레이아웃 8종 × 팔레트 6종. 최근 3개 레이아웃 회피, 카드마다 다른 배경, 텍스트 넘침 = 렌더 실패(다른 레이아웃으로 재시도 → 그래도 넘치면 TEXT로 대체), PNG+JPG, 1080×1350 | PASS |
 | 영상 | 카드 → 1080×1920 · H.264 yuv420p · 30fps · AAC(무음) · faststart · 4초/장 + 0.6초 디졸브. ffmpeg로 규격 자동 검사, 실패 시 캐러셀로 대체 | PASS (로컬 9초) |
 | Threads 게시 | TEXT·IMAGE·CAROUSEL(자식 → 처리 확인 → 부모)·VIDEO, topic_tag, is_made_with_ai(캐러셀은 부모만), 게시 후 ID 조회 확인 | **4개 형식 모두 실제 게시 PASS** — CAROUSEL·TEXT·IMAGE(12-01), VIDEO(12-02) / 13장 |
-| Threads 투표 | TEXT 게시물에 마지막 질문과 짝을 이루는 투표(`poll_attachment`, 선택지 2~4개·각 25자 이하) 첨부. 시드 24개 모두 사람 검토용 선택지 보유, Gemini 선택지는 규칙 위반 시 버리고 투표 없이 게시. 선택지도 품질·정책 검사 대상. 결과는 **공개 후속 글 없이** 암호화 DB(`poll_results`)에만 저장 | PASS (모의 테스트·CLI dry-run 페이로드) / **실제 투표 게시 NOT_TESTED** |
+| Threads 투표 | **투표일/카드형 날 구분**: 논쟁이 붙을 만한 날(토론 점수 ≥ 0.75, 연속 금지, 7일 최대 3회)만 TEXT+투표, 나머지 날은 카드형(IMAGE·CAROUSEL·VIDEO). 30일 모의 실행에서 약 1/3이 투표일. TEXT 게시물에 마지막 질문과 짝을 이루는 투표(`poll_attachment`, 선택지 2~4개·각 25자 이하) 첨부. 시드 24개 모두 사람 검토용 선택지 보유, Gemini 선택지는 규칙 위반 시 버리고 투표 없이 게시. 선택지도 품질·정책 검사 대상. 결과는 **공개 후속 글 없이** 암호화 DB(`poll_results`)에만 저장 | PASS (모의 테스트·CLI dry-run 페이로드) / **실제 투표 게시 NOT_TESTED** |
 | 중복 게시 방지 | 상태 머신 8단계, 타임아웃 시 재전송 대신 컨테이너 상태·최근 게시물 조회, DB 유실 시에도 Threads 최근 게시물 본문 지문으로 차단, 하루 1개 | PASS (모의: 타임아웃·5xx·중단 재시작·DB 유실·3회 실행) |
 | OAuth·토큰 | 인증 URL → 코드 → 단기 → 장기(60일) → 7일마다 자동 갱신, 갱신 토큰 암호화 보관, 만료 감지·경고 | **실제 연결 PASS** (Meta 앱 IssueFlow, @lim_loni, 장기 토큰 만료 2027-01-30, Actions `auth status` valid) / 자동 갱신 NOT_TESTED (발급 24시간 이후 첫 실행) |
 | 미디어 호스팅 | GitHub Pages(기본, 무료) / Cloudflare R2(선택) / local(dry-run). 덮어쓰기 금지, 무료 한도 초과 시 중단, 공개 URL 열림 확인 후 게시, 보관 14일 | **PASS** — Pages 활성화(https://logic-phantom.github.io/IssueFlow-/), 카드 7장 업로드 후 Threads가 가져감 |
 | 성과 분석 | 24h·72h·7일·누적 스냅샷, 계정 팔로워·클릭·조회, 미지원 지표 NULL, 표본 부족 판단 보류, 카테고리 가중치 ±20% 자동 조정(표본 8개 이상) | **실제 Insights 수집 PASS** (게시물 3개 누적 스냅샷·계정 지표, 오류 0) / 24h·72h 스냅샷은 시점 도래 후 확인 |
 | 대시보드 | `python -m app.main dashboard` → 오늘 콘텐츠·다음 게시·인증·사용량·검수·카드 넘기기·영상·성과·실행 버튼 | PASS (크롬에서 화면 확인) |
 | 자동 실행 | GitHub Actions `daily`(07:00 KST + 12:40·19:40 재시도), `insights`(09:10), `ci` + Claude Cloud 07:00 정시 트리거 | PASS — `ci`·`daily`(dry-run·publish-now·test-post)·`insights` 모두 GitHub 서버에서 성공, 실행 간 암호화 DB 이어 쓰기 확인 / 07:00 예약 실행 NOT_TESTED (12-02 첫 실행) |
-| 테스트 | `python -m pytest -q` | **126 passed** (로컬 Windows, 2026-12-04) |
+| 테스트 | `python -m pytest -q` | **134 passed** (로컬 Windows, 2026-12-04) |
 
 ---
 
@@ -49,12 +49,12 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 7 | 통계 조사 | **ECOS 공식 API만** 숫자 출처로 인정, 검증된 사실 문자열에 없는 숫자는 정책 검사에서 차단, 사실 문장은 통계형(F)에서만 본문에 | LLM이 숫자를 지어내는 것을 코드로 막는다. 맥락 없는 숫자 나열도 막는다 |
 | 8 | 매일 Gemini 생성 | 사람이 검토한 **시드 은행 + Gemini 보충**, Gemini 실패 시 시드로 계속 | 무료 RPD(실측 20회)가 작다. 키가 없어도 매일 게시가 끊기지 않는다 (FactBokAI 3.0의 "승인된 재료" 원칙) |
 | 9 | 디자인 | "AI 포스터 느낌" 금지: 그라데이션·글로우 없음, 여백·타이포그래피 중심, 노란 강조 1색, 작은 메타 라벨·페이지 번호·가는 선, 형광펜 강조, 아주 약한 종이 질감 | 사용자 요청 (자연스럽고 트렌디한 미니멀) |
-| 10 | 게시 형식 | 형식 비중(TEXT 30·IMAGE 25·CAROUSEL 35·VIDEO 10) × 최근 부족분, 공개 호스팅이 없으면 자동 TEXT, 렌더·영상 실패 시 한 단계 단순 형식으로 대체 | 이미지 호스팅 문제로 하루 게시가 통째로 빠지지 않게 |
+| 10 | 게시 형식 | **투표일이면 TEXT+투표**, 아니면 카드형 비중(IMAGE 25·CAROUSEL 35·VIDEO 10) × 최근 부족분 (TEXT 비중 30은 투표가 꺼졌을 때만 쓰임), 공개 호스팅이 없으면 자동 TEXT, 렌더·영상 실패 시 한 단계 단순 형식으로 대체 | 이미지 호스팅 문제로 하루 게시가 통째로 빠지지 않게 |
 | 11 | 주제 태그 | 카테고리별 `topic_tag`(결혼·연애·세대·빈부격차·경제·직장·육아·소비) | 2025-07 추가된 공식 파라미터. 주제 피드 노출 |
 | 12 | 동시 실행 | daily·insights가 **같은 concurrency 그룹** | 둘 다 같은 암호화 DB를 쓰므로 병합 불가능한 충돌을 원천 차단 (FactBokAI는 파일을 나눠 해결) |
 | 13 | 성과 개선 | 카테고리 가중치 자동 조정은 ±20% 상한, 표본 8개 미만이면 보류, 정책 경고가 있던 게시물은 계산 제외 | 조회수만 높은 위험 콘텐츠를 확대하지 않는다 |
 | 14 | — | `REVIEW_REQUIRED`면 종료 코드 3으로 Actions가 실패 표시 → 알림 | 사람이 볼 일이 생기면 바로 안다 |
-| 15 | — | **Threads 투표 첨부 (TEXT 전용)**, 결과 후속 글은 만들지 않음 | 토론형 주제와 잘 맞는다. 결과는 투표한 사람이 Threads에서 실시간으로 보게 두고(사용자 결정 2026-12-04), 공개 게시는 하지 않는다 |
+| 15 | — | **Threads 투표 첨부 (TEXT 전용)**, 날마다 투표일/카드형 날을 나눔, 결과 후속 글은 만들지 않음 | 토론형 주제와 잘 맞는다. 결과는 투표한 사람이 Threads에서 실시간으로 보게 두고(사용자 결정 2026-12-04), 공개 게시는 하지 않는다 |
 
 투표 공식 문서 확인(2026-12-04, `docs/threads/create-posts/polls`): 컨테이너 생성 시 `poll_attachment={"option_a","option_b","option_c"?,"option_d"?}`, **텍스트 전용 게시물에만**, 선택지 2~4개·각 1~25자, 권한 `threads_basic`·`threads_content_publish`(추가 권한 없음). 결과는 `GET /{media-id}?fields=poll_attachment{option_a..d, option_*_votes_percentage, total_votes, expiration_timestamp}`. 투표 기간을 정하는 파라미터와 결과 공개 범위 옵션은 문서에 없다 (Threads 앱 기본 동작을 따른다).
 
@@ -329,3 +329,14 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
   - `insights` 성과 수집이 `poll_results`(DB 마이그레이션 2)에 득표율·총 투표 수·마감 시각 저장.
 - 검증: `pytest` **126 passed** (투표 테스트 11개 추가). CLI dry-run에서 TEXT 페이로드에 `poll_attachment` 확인.
 - 남은 확인: **실제 투표 게시 NOT_TESTED** — 다음 TEXT 형식 날(형식 비중 30%) 자동 게시 또는 Actions `daily` → `test-post` + `TEXT`로 확인. 실제 결과 조회 응답 형식도 그때 확인한다.
+
+### 2026-12-04 — 투표일 / 카드형 날 구분
+- 사용자 요청: 어떤 날은 투표, 어떤 날은 지금처럼 카드형. 투표는 논쟁이 붙을 만한 날에 쓴다.
+- 규칙 (`config/settings.yaml` `poll.day`, `app/content/poll.py` `decide_poll_day`)
+  - **토론 점수** = 토론성(시드·Gemini의 discussion)×0.6 + 대립 구도(두 입장 contrast)×0.2 + 편이 갈리는 전개(B 이중잣대·C 비교·G 선택)×0.2
+  - 점수 ≥ 0.75이고, 쓸 수 있는 선택지가 있고, 전날이 투표일이 아니고(`min_gap_days: 2`), 최근 7일 투표일이 3회 미만이면 **투표일 → TEXT+투표**
+  - 그 밖의 날은 **카드형**(IMAGE·CAROUSEL·VIDEO 비중대로). 투표일이 아닌 날은 선택지를 지워, 나중에 TEXT로 바뀌어도(호스팅 불가·렌더 실패) 투표가 붙지 않는다
+  - `testpost --format TEXT`(지정 형식)는 투표도 함께 붙여 실제 확인에 쓴다
+  - 위험 주제는 주제 선정 단계에서 이미 빠지므로(정책 감점) 투표일 후보가 되지 않는다
+- 모의 실행(빈 DB, 오프라인, 30일): 22일 중 8일 투표일, 연속 없음, 7일 상한 작동. 판단 이유는 콘텐츠 notes에 남는다 (예: "투표일: 토론 점수 0.94 …", "토론 점수 0.48 < 0.75 → 카드형").
+- 검증: `pytest` **134 passed** (투표일 테스트 8개 추가).

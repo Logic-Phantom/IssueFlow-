@@ -123,3 +123,87 @@ def test_parse_result_only_ab():
                                                   "expiration_timestamp": "2026-12-05T07:00:00+0000"}})
     assert r == {"options": ["예", "아니오"], "percentages": [0.7, 0.3], "total_votes": 10, "expiration": "2026-12-05T07:00:00+0000"}
     assert pollmod.parse_result({"id": "1"}) is None
+
+
+# ---------------- 투표일 선정 ----------------
+def _cand(settings, seed_id, discussion):
+    from app.schemas import TopicCandidate
+
+    s = next(x for x in settings.seeds if x["id"] == seed_id)
+    return TopicCandidate(seed_id=s["id"], category=s["category"], topic=s["topic"], title=s["title"],
+                          keywords=s["keywords"], discussion=discussion)
+
+
+def _past_poll_day(db, run_date, poll=True, status="PUBLISHED"):
+    db.insert("content_posts", {"run_date": run_date, "seed_id": "x", "category": "economy", "topic": "x", "title": "x",
+                                "structure": "G", "format": "TEXT", "writer": "offline", "text": "x",
+                                "draft_json": json.dumps({"poll": ["예", "아니오"] if poll else []}), "keywords": [],
+                                "status": status, "created_at": run_date, "updated_at": run_date})
+
+
+def test_debate_score_weights(settings):
+    hot = pollmod.debate_score(settings, 0.95, True, "G")
+    calm = pollmod.debate_score(settings, 0.95, False, "A")
+    assert hot >= settings.get("poll.day.min_debate_score") > calm
+
+
+def test_hot_topic_becomes_poll_day(settings, db):
+    """대립 구도가 있고 토론성이 높은 주제 → TEXT + 투표."""
+    from app.content.composer import write_content
+
+    for i in range(5):  # 토론성 0.95 × 0.6 + 대립 구도 0.2 = 0.77 ≥ 0.75 → 전개 유형과 무관하게 투표일
+        pkg = write_content(settings, db, _cand(settings, "date_cost_balance", 0.95), [], f"2026-12-{10 + i}", None, True)
+        assert pkg.format == PostFormat.TEXT and pkg.draft.poll
+        assert any(n.startswith("투표일") for n in pkg.notes)
+
+
+def test_calm_topic_is_card_day_never_text(settings, db):
+    """논쟁 점수가 낮은 날은 카드형(IMAGE·CAROUSEL·VIDEO)만, 투표 선택지도 남기지 않는다."""
+    from app.content.composer import write_content
+
+    for i in range(6):
+        pkg = write_content(settings, db, _cand(settings, "salary_vs_living", 0.5), [], f"2026-12-{10 + i}", None, True)
+        assert pkg.format != PostFormat.TEXT and pkg.draft.poll == []
+
+
+def test_no_consecutive_poll_days(settings, db):
+    _past_poll_day(db, "2026-12-09")
+    ok, why = pollmod.decide_poll_day(settings, db, "2026-12-10", ["예", "아니오"], 0.95, True, "G")
+    assert not ok and "연속" in why
+    ok, _ = pollmod.decide_poll_day(settings, db, "2026-12-11", ["예", "아니오"], 0.95, True, "G")
+    assert ok
+
+
+def test_weekly_poll_cap(settings, db):
+    for d in ("2026-12-03", "2026-12-05", "2026-12-07"):
+        _past_poll_day(db, d)
+    ok, why = pollmod.decide_poll_day(settings, db, "2026-12-09", ["예", "아니오"], 0.95, True, "G")
+    assert not ok and "최근 7일" in why
+    ok, _ = pollmod.decide_poll_day(settings, db, "2026-12-11", ["예", "아니오"], 0.95, True, "G")  # 12-03이 창 밖
+    assert ok
+
+
+def test_review_required_and_pollless_text_do_not_count(settings, db):
+    _past_poll_day(db, "2026-12-09", status="REVIEW_REQUIRED")
+    _past_poll_day(db, "2026-12-08", poll=False)
+    assert pollmod.decide_poll_day(settings, db, "2026-12-10", ["예", "아니오"], 0.95, True, "G")[0]
+
+
+def test_poll_day_needs_valid_options(settings, db):
+    assert not pollmod.decide_poll_day(settings, db, "2026-12-10", [], 0.95, True, "G")[0]
+    assert not pollmod.decide_poll_day(settings, db, "2026-12-10", ["가" * 26, "나"], 0.95, True, "G")[0]
+
+
+def test_card_day_switched_to_text_gets_no_poll(settings, db, fake, public_host, live, monkeypatch):
+    """카드형 날 콘텐츠가 나중에 TEXT로 바뀌어도(호스팅 불가·렌더 실패) 투표가 붙지 않는다."""
+    from app.content.composer import write_content
+    from app.pipeline.daily import save_package
+
+    pkg = write_content(settings, db, _cand(settings, "salary_vs_living", 0.5), [], "2026-11-30", None, True)
+    assert pkg.format != PostFormat.TEXT
+    pkg.format, pkg.slides = PostFormat.TEXT, []
+    cid = save_package(db, pkg, None, "salary_vs_living")
+    pkg.content_id = cid
+    step_check(settings, db, pkg)
+    PublishService(settings, db, fake.client(), public_host, sleep=lambda s: None).publish(cid, live=True)
+    assert "poll_attachment" not in _created(fake)[0]

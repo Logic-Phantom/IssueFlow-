@@ -53,6 +53,13 @@ poll:                           # Threads 투표 첨부 (공식 문서 2026-12-0
   max_options: 4
   option_max_chars: 25          # 공식: 선택지 1~25자
   collect_results: true         # 성과 수집 때 투표 결과를 암호화 DB에만 저장 (공개 후속 글 없음)
+  day:                          # 투표일 선정: 논쟁이 붙을 만한 날만 TEXT+투표, 나머지 날은 카드형(IMAGE·CAROUSEL·VIDEO)
+    min_debate_score: 0.75      # 토론 점수 = 토론성×0.6 + 대립 구도(두 입장)×0.2 + 논쟁형 전개×0.2
+    weights: {discussion: 0.6, contrast: 0.2, structure: 0.2}
+    hot_structures: [B, C, G]   # 이중잣대·비교·선택형: 편이 갈리는 전개
+    max_per_7days: 3            # 최근 7일(오늘 제외) 투표일이 이 수 이상이면 카드형
+    min_gap_days: 2             # 마지막 투표일로부터 이 일수가 지나야 다시 투표일 (2 = 이틀 연속 금지)
+    text_only_on_poll_days: true  # 투표일이 아니면 TEXT를 고르지 않는다 (미디어 호스팅 불가 때만 투표 없는 TEXT)
   # 결과 공개 방식은 Threads 앱이 정한다 (API에 공개 범위 옵션 없음). IssueFlow는 결과를 따로 게시하지 않는다.
 
 schedule:

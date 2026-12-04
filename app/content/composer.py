@@ -120,8 +120,10 @@ def gemini_draft(settings: Settings, gemini: GeminiClient, cand: TopicCandidate,
 
 
 # ---------------- 게시 형식 ----------------
-def choose_format(settings: Settings, db: Database, run_date: str, media_ok: bool) -> tuple[PostFormat, str]:
-    weights = {k: float(v) for k, v in (settings.get("formats", {}) or {}).items() if k in PostFormat.__members__}
+def choose_format(settings: Settings, db: Database, run_date: str, media_ok: bool,
+                  exclude: set[str] | None = None) -> tuple[PostFormat, str]:
+    weights = {k: float(v) for k, v in (settings.get("formats", {}) or {}).items()
+               if k in PostFormat.__members__ and k not in (exclude or set())}
     if not media_ok:
         return PostFormat.TEXT, "미디어 공개 호스팅을 쓸 수 없어 TEXT"
     recent = [r["format"] for r in db.all("SELECT format FROM content_posts ORDER BY id DESC LIMIT 10")]
@@ -246,10 +248,24 @@ def write_content(settings: Settings, db: Database, cand: TopicCandidate, facts:
         fmt, why = force_format, "지정 형식"
         if fmt != PostFormat.TEXT and not media_ok and settings.get("formats.fallback_to_text_when_no_host", True):
             fmt, why = PostFormat.TEXT, "지정 형식이지만 미디어 호스팅 불가 → TEXT"
+        poll_day = fmt == PostFormat.TEXT  # 테스트 게시로 TEXT를 지정하면 투표도 함께 확인한다
+    elif settings.get("poll.enabled", False):
+        # 논쟁이 붙을 만한 날만 TEXT+투표, 나머지 날은 카드형
+        poll_day, pwhy = pollmod.decide_poll_day(settings, db, run_date, draft.poll, cand.discussion,
+                                                 bool(draft.contrast and draft.contrast.filled()), structure)
+        notes.append(pwhy)
+        if poll_day:
+            fmt, why = PostFormat.TEXT, "투표일"
+        else:
+            skip = {"TEXT"} if settings.get("poll.day.text_only_on_poll_days", True) else set()
+            fmt, why = choose_format(settings, db, run_date, media_ok, exclude=skip)
     else:
+        poll_day = False
         fmt, why = choose_format(settings, db, run_date, media_ok)
     notes.append(f"형식 {fmt.value}: {why}")
 
+    if not poll_day:
+        draft.poll = []  # 투표일이 아니면 선택지를 남기지 않는다 (나중에 TEXT로 바뀌어도 투표가 붙지 않게)
     if pollmod.applies(settings, fmt.value, draft.poll):
         notes.append(f"투표 첨부: {' / '.join(draft.poll)}")
     limit = int(settings.get("threads.text_internal_limit", 450))

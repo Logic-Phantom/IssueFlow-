@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from typing import Any
 
 from app.config import Settings
@@ -81,3 +82,49 @@ def parse_result(body: dict[str, Any]) -> dict[str, Any] | None:
     tv = poll.get("total_votes")
     return {"options": opts, "percentages": pcts, "total_votes": int(tv) if tv is not None else None,
             "expiration": str(poll.get("expiration_timestamp") or "")}
+
+
+# ---------------- 투표일 선정 ----------------
+def debate_score(settings: Settings, discussion: float, has_contrast: bool, structure: str) -> float:
+    """논쟁이 붙을 만한 정도 (0~1). 토론성 점수 + 두 입장이 맞서는 구도 + 편이 갈리는 전개 유형."""
+    w = settings.get("poll.day.weights", {}) or {}
+    hot = [str(x) for x in (settings.get("poll.day.hot_structures", ["B", "C", "G"]) or [])]
+    return round(float(w.get("discussion", 0.6)) * float(discussion) + float(w.get("contrast", 0.2)) * float(has_contrast)
+                 + float(w.get("structure", 0.2)) * float(structure in hot), 4)
+
+
+def poll_days(db: Any, before: str, days: int) -> list[str]:
+    """run_date 이전 days일 안에 투표가 붙은 콘텐츠의 날짜 (검수 보류 제외)."""
+    out = []
+    for r in db.all("SELECT run_date, draft_json FROM content_posts WHERE format = 'TEXT' AND run_date < ? "
+                    "AND status != 'REVIEW_REQUIRED' ORDER BY run_date DESC LIMIT 30", (before,)):
+        if (date.fromisoformat(before) - date.fromisoformat(r["run_date"])).days > days:
+            break
+        try:
+            if json.loads(r["draft_json"] or "{}").get("poll"):
+                out.append(r["run_date"])
+        except ValueError:
+            continue
+    return out
+
+
+def decide_poll_day(settings: Settings, db: Any, run_date: str, options: list[str], discussion: float,
+                    has_contrast: bool, structure: str) -> tuple[bool, str]:
+    """오늘을 투표일로 할지. (결정, 이유)"""
+    if not settings.get("poll.enabled", False):
+        return False, "투표 꺼짐"
+    if not options or problems(settings, options):
+        return False, "쓸 수 있는 투표 선택지 없음"
+    score = debate_score(settings, discussion, has_contrast, structure)
+    need = float(settings.get("poll.day.min_debate_score", 0.75))
+    if score < need:
+        return False, f"토론 점수 {score:.2f} < {need} → 카드형"
+    gap = int(settings.get("poll.day.min_gap_days", 2))
+    recent = poll_days(db, run_date, max(7, gap))
+    if recent and (date.fromisoformat(run_date) - date.fromisoformat(recent[0])).days < gap:
+        return False, f"토론 점수 {score:.2f}이지만 최근 투표일 {recent[0]} → 연속 방지, 카드형"
+    cap = int(settings.get("poll.day.max_per_7days", 3))
+    week = [d for d in recent if (date.fromisoformat(run_date) - date.fromisoformat(d)).days <= 7]
+    if len(week) >= cap:
+        return False, f"토론 점수 {score:.2f}이지만 최근 7일 투표일 {len(week)}회 (최대 {cap}) → 카드형"
+    return True, f"투표일: 토론 점수 {score:.2f} (토론성 {discussion:.2f}, 대립 구도 {'있음' if has_contrast else '없음'}, 전개 {structure})"
