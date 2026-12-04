@@ -38,6 +38,7 @@ def settings():
     s.raw["threads"]["status_poll_interval"] = 0
     s.raw["threads"]["status_poll_max_seconds"] = 1
     s.raw["schedule"]["retry"]["delay_minutes"] = [0, 0]
+    s.raw["trends"]["enabled"] = False  # 테스트는 실제 뉴스 RSS를 부르지 않는다 (트렌드 테스트는 가짜 RSS로 켠다)
     return s
 
 

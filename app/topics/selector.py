@@ -1,4 +1,10 @@
-"""주제 자동 선정: 후보(시드 + Gemini 아이디어) 최소 5개 → 점수화 → 중복·연속 카테고리 감점 → 최고점 선택.
+"""주제 자동 선정: 후보(트렌드 주제 + 시드 + Gemini 아이디어) 최소 5개 → 점수화 → 중복·연속 카테고리 감점 → 최고점 선택.
+
+트렌드 우선 (trends.prefer_trend_topics):
+- Gemini가 있으면 뉴스 트렌드(app/research/trends.py)에서 갈등 신호가 큰 카테고리의 기사 제목을 넘겨
+  기존 주제와 같은 결의 질문형 주제를 만든다 (source="trend"). 쓸 만한 트렌드 주제가 있으면 그중 최고점을 고른다.
+- Gemini가 없으면 시드 중 지금 뉴스에 나오는 키워드와 겹치는 것에 가산점(seed_trend_boost)을 준다.
+- 시드는 최근 seed_reuse_window 개 안에서만 재사용을 막는다 (시드 수보다 작게 두어 고갈 방지).
 
 topic_score = interest*0.20 + discussion*0.25 + freshness*0.15 + relevance*0.15 + evidence*0.15 + originality*0.10
               - duplicate_penalty - policy_risk_penalty
@@ -15,6 +21,7 @@ from app.ai.usage import QuotaExceeded
 from app.config import Settings
 from app.database.db import Database
 from app.quality.policy import quick_policy_risk
+from app.research.trends import TrendReport
 from app.schemas import TopicCandidate
 from app.utils.logger import get_logger
 from app.utils.text import keyword_overlap, similarity
@@ -74,6 +81,63 @@ def gemini_candidates(settings: Settings, gemini: GeminiClient, category: str, r
     return out
 
 
+def trend_candidates(settings: Settings, gemini: GeminiClient, report: TrendReport, recent_titles: list[str],
+                     count: int = 4) -> list[TopicCandidate]:
+    """뉴스 트렌드 → 같은 결의 질문형 주제 (Gemini 1회)."""
+    top = report.ranked(int(settings.get("trends.min_headlines", 3)))[: int(settings.get("trends.top_categories", 2))]
+    if not top:
+        return []
+    per = int(settings.get("trends.headlines_per_category", 10))
+    blocks = []
+    for t in top:
+        name = settings.category(t.category).get("name", t.category)
+        lines = "\n".join(f"  - {h['title']}" for h in t.headlines[:per])
+        blocks.append(f"[{t.category} · {name}]\n{lines}")
+    prompt = settings.prompts["trend_topics"].format(
+        headlines="\n".join(blocks), recent_titles="\n".join(f"- {x}" for x in recent_titles[:30]) or "- (없음)",
+        category_keys=", ".join(settings.categories), count=count)
+    data = gemini.generate_json(prompt)
+    heat = {t.category: t for t in top}
+    out = []
+    for item in data if isinstance(data, list) else []:
+        try:
+            cat = str(item["category"])
+            if cat not in settings.categories:
+                continue
+            c = TopicCandidate(
+                category=cat, topic=str(item["topic"]), title=str(item["title"])[:60], angle=str(item.get("angle", "")),
+                keywords=[str(k) for k in (item.get("keywords") or [])][:6], source="trend",
+                interest=float(item.get("interest", 0.7)), discussion=float(item.get("discussion", 0.7)),
+                evidence=0.4, originality=0.9,
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+        t = heat.get(cat)
+        c.notes = [f"트렌드: {str(item.get('trend', ''))[:80]}" + (f" (갈등 신호 {t.division}건/{len(t.headlines)}건)" if t else "")]
+        out.append(c)
+    return out
+
+
+def boost_seeds_by_trend(settings: Settings, cands: list[TopicCandidate], report: TrendReport | None) -> None:
+    """Gemini 없이도 갈등 신호가 큰 카테고리(상위 top_categories)에서 지금 뉴스에 나오는 키워드를 가진 시드를 앞세운다."""
+    if not report:
+        return
+    top = {t.category: t for t in report.ranked(int(settings.get("trends.min_headlines", 3)))
+           [: int(settings.get("trends.top_categories", 2))] if t.division > 0}
+    if not top:
+        return
+    boost = float(settings.get("trends.seed_trend_boost", 0.15))
+    for c in cands:
+        if c.source != "bank":
+            continue
+        cat = top.get(c.category)
+        text = " ".join([c.title, c.topic, *c.keywords])
+        hits = [t for t in (cat.hot_terms if cat else []) if t in text or any(t in k or k in t for k in c.keywords)]
+        if hits:
+            c.interest = round(min(1.0, c.interest + boost), 3)
+            c.notes.append(f"트렌드 연관: {', '.join(hits[:3])}")
+
+
 def category_adjustments(db: Database) -> dict[str, float]:
     return db.kv_get("optimizer.category_multipliers", {}) or {}
 
@@ -85,24 +149,27 @@ def score_candidates(settings: Settings, db: Database, cands: list[TopicCandidat
     thr = float(tcfg.get("duplicate_threshold", 0.42))
     streak_max = int(tcfg.get("same_category_streak_max", 2))
     recent = recent_posts(db, window)
-    used_seeds = {r["seed_id"] for r in recent if r.get("seed_id")}
+    reuse = int(tcfg.get("seed_reuse_window", window))
+    used_seeds = {r["seed_id"] for r in recent[:reuse] if r.get("seed_id")}
     max_w = max((c.get("weight", 1) for c in settings.categories.values()), default=1) or 1
     adj = category_adjustments(db)
     last_cats = [r["category"] for r in recent[:streak_max]]
     streak_cat = last_cats[0] if len(last_cats) == streak_max and len(set(last_cats)) == 1 else None
 
     for c in cands:
-        c.notes = []
-        sims = [similarity(c.title, r["title"]) for r in recent]
+        c.notes = [n for n in c.notes if n.startswith("트렌드")]
+        # 같은 시드의 옛 게시물은 재사용 규칙(seed_reuse_window)으로만 판단한다
+        others = [r for r in recent if not (c.seed_id and r.get("seed_id") == c.seed_id)]
+        sims = [similarity(c.title, r["title"]) for r in others]
         max_sim = max(sims, default=0.0)
-        kw = max((keyword_overlap(c.keywords, r["keywords"]) for r in recent), default=0.0)
+        kw = max((keyword_overlap(c.keywords, r["keywords"]) for r in others), default=0.0)
         c.freshness = round(max(0.0, 1.0 - max_sim), 3)
         weight = settings.category(c.category).get("weight", 1)
         c.relevance = round(min(1.0, weight / max_w * float(adj.get(c.category, 1.0))), 3)
         c.duplicate_penalty = 0.0
         if c.seed_id and c.seed_id in used_seeds:
             c.duplicate_penalty += 1.0
-            c.notes.append("최근 30개 안에 같은 시드 사용")
+            c.notes.append(f"최근 {reuse}개 안에 같은 시드 사용")
         if max_sim >= thr:
             c.duplicate_penalty += 1.0
             c.notes.append(f"최근 제목과 유사 {max_sim:.2f}")
@@ -128,11 +195,20 @@ def score_candidates(settings: Settings, db: Database, cands: list[TopicCandidat
 
 
 def select_topic(settings: Settings, db: Database, run_date: str, gemini: GeminiClient | None = None,
-                 use_gemini_ideas: bool = True) -> tuple[TopicCandidate, list[TopicCandidate]]:
+                 use_gemini_ideas: bool = True, trends: TrendReport | None = None) -> tuple[TopicCandidate, list[TopicCandidate]]:
     cands = seed_candidates(settings)
+    boost_seeds_by_trend(settings, cands, trends)
+    got_trend = False
+    if gemini is not None and use_gemini_ideas and gemini.available and trends is not None:
+        try:
+            tc = trend_candidates(settings, gemini, trends, [r["title"] for r in recent_posts(db, 30)])
+            cands += tc
+            got_trend = bool(tc)
+        except (GeminiError, QuotaExceeded) as exc:
+            log.warning("트렌드 주제 생략 → 시드: %s", exc)
     fresh_bank = [c for c in score_candidates(settings, db, list(cands), run_date) if c.duplicate_penalty < 1.0]
-    # 시드가 부족하거나 다양성을 위해 Gemini 아이디어를 보탠다 (무료 한도 안에서만)
-    if gemini is not None and use_gemini_ideas and gemini.available and len(fresh_bank) < 8:
+    # 시드가 부족하거나 다양성을 위해 Gemini 아이디어를 보탠다 (무료 한도 안에서만, 트렌드 주제가 없을 때)
+    if gemini is not None and use_gemini_ideas and gemini.available and not got_trend and len(fresh_bank) < 8:
         recent = recent_posts(db, 30)
         cat = _least_recent_category(settings, recent)
         try:
@@ -146,6 +222,10 @@ def select_topic(settings: Settings, db: Database, run_date: str, gemini: Gemini
         raise NoTopicAvailable(f"주제 후보가 {len(scored)}개뿐입니다 (최소 {min_c})")
     if not viable:
         raise NoTopicAvailable("중복·정책 위험이 없는 주제가 없습니다. topic_bank.yaml에 시드를 추가하거나 Gemini를 켜세요.")
+    if settings.get("trends.prefer_trend_topics", True):
+        trend = [c for c in viable if c.source == "trend"]
+        if trend:
+            return trend[0], scored
     return viable[0], scored
 
 

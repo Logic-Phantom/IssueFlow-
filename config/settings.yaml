@@ -87,8 +87,27 @@ structures:                     # 콘텐츠 전개 유형 A~G
   F: {name: 통계형, needs: facts}
   G: {name: 선택형, needs: contrast}
 
+trends:                         # 사회 이슈 트렌드 읽기 (무료, 키 없음: Google 뉴스 RSS 검색)
+  enabled: true
+  rss_url: "https://news.google.com/rss/search"
+  params: {hl: ko, gl: KR, ceid: "KR:ko"}
+  days: 3                       # 최근 며칠 기사 (검색어 when:3d)
+  max_items_per_category: 30
+  timeout: 20
+  top_categories: 2             # 갈등 신호가 가장 큰 카테고리 몇 개의 기사 제목을 Gemini에 넘길지
+  headlines_per_category: 10
+  min_headlines: 3              # 걸러낸 뒤 이보다 적으면 그 카테고리는 트렌드 없음
+  prefer_trend_topics: true     # 트렌드에서 나온 주제가 쓸 만하면 시드보다 먼저 고른다
+  seed_trend_boost: 0.15        # Gemini가 없을 때: 지금 뉴스에 나오는 시드 키워드면 interest 가산
+  division_words: [논란, 갈등, 찬반, 반발, 불만, 역차별, 공정, 형평성, 불공정, 격차, 부담, 눈치, 압박, 대립, 비판, 반대, vs]
+  exclude_words:                # 연예·스포츠·정치 인물 기사, 범죄 사건 (주제가 개인·정파 공방으로 흐르지 않게)
+    [♥, 열애, 득녀, 득남, 결혼 발표, 결혼식 올려, 아이돌, 예능, 드라마, 유튜버, 배우, 가수, 컴백, 방송인, 연예,
+     민주당, 국민의힘, 의원, 대통령, 장관, 총리, 탄핵, 선거, 국회, 검찰, 경찰, 기소, 구속, 살해, 사망, 폭행, 성범죄]
+  exclude_sources: [스포츠, SPOTV, 스포탈, OSEN, 텐아시아, 마이데일리, 스타뉴스, 엔터, 연예, Chosunbiz]
+
 topics:
   min_candidates: 5
+  seed_reuse_window: 20         # 시드는 최근 이 개수 안에서만 재사용 금지 (시드 24개 < 30이라 고갈 방지)
   recent_window: 30             # 최근 30개 게시물과 유사도 검사
   duplicate_threshold: 0.42     # 문자 2-gram 자카드 유사도 이 이상이면 중복
   same_category_streak_max: 2

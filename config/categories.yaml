@@ -1,43 +1,52 @@
 # 카테고리는 이 파일에 항목을 추가하는 것만으로 늘릴 수 있다.
 # topic_tag: Threads 주제 태그 (1~50자, 마침표·& 금지)
+# trend_terms: 사회 이슈 트렌드(뉴스 RSS) 검색어. 같은 결의 주제만 찾도록 카테고리별로 둔다
 categories:
   marriage:
     name: 결혼과 비혼
     weight: 15
     topic_tag: 결혼
     topics: [비혼에 대한 사회적 편견, 결혼 비용, 결혼 적령기, 주거비와 신혼집, 맞벌이와 가사노동, 결혼 후 경제적 책임]
+    trend_terms: [결혼, 비혼, 신혼부부, 결혼식, 혼인, 예비부부]   # 뉴스 트렌드 검색어 (OR)
   gender_roles:
     name: 남녀 관계와 역할
     weight: 15
     topic_tag: 연애
     topics: [데이트 비용, 경제적 책임, 맞벌이, 가사노동, 육아 분담, 연애와 결혼에 대한 기대]
+    trend_terms: [데이트 비용, 맞벌이, 가사 분담, 남녀 갈등, 성역할, 독박]   # 뉴스 트렌드 검색어 (OR)
   generation:
     name: 세대 갈등과 자산격차
     weight: 15
     topic_tag: 세대
     topics: [부모 세대와 청년 세대, 부동산 가격, 노후 준비, 연금, 취업과 임금, 자산 형성 기회]
+    trend_terms: [세대 갈등, 청년, MZ세대, 정년연장, 국민연금, 노후]   # 뉴스 트렌드 검색어 (OR)
   wealth:
     name: 빈부격차
     weight: 15
     topic_tag: 빈부격차
     topics: [부모 찬스, 상속, 증여, 고소득자와 저소득자, 성과급 격차, 자산 불평등]
+    trend_terms: [부모 찬스, 상속세, 증여, 자산 격차, 양극화, 금수저]   # 뉴스 트렌드 검색어 (OR)
   economy:
     name: 서민경제
     weight: 15
     topic_tag: 경제
     topics: [월급, 물가, 대출, 생활비, 식비, 주거비]
+    trend_terms: [물가, 생활비, 월급, 대출 금리, 전세, 월세]   # 뉴스 트렌드 검색어 (OR)
   workplace:
     name: 직장과 노동
     weight: 10
     topic_tag: 직장
     topics: [연봉, 성과급, 야근, 노동환경, 정규직과 비정규직, 직장 내 불공정]
+    trend_terms: [직장 갑질, 야근, 주4일제, 비정규직, 임금 격차, 성과급]   # 뉴스 트렌드 검색어 (OR)
   family:
     name: 가족과 양육
     weight: 10
     topic_tag: 육아
     topics: [육아비, 부모 부양, 출산, 가족 책임, 가사노동]
+    trend_terms: [육아휴직, 저출생, 돌봄, 부모 부양, 명절, 육아]   # 뉴스 트렌드 검색어 (OR)
   lifestyle:
     name: 소비와 생활 현실
     weight: 5
     topic_tag: 소비
     topics: [소비 습관, 명품, 자동차, 대출, 구독 서비스, 자기관리]
+    trend_terms: [소비, 명품, 구독, 무지출, 과시, 오픈런]   # 뉴스 트렌드 검색어 (OR)

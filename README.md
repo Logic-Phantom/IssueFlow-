@@ -16,7 +16,7 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 
 | 영역 | 내용 | 상태 |
 |---|---|---|
-| 주제 자동 선정 | 시드 23개(8개 카테고리, 사람 검토 문장) + Gemini 아이디어(무료 한도 안). 후보 ≥5개, 6요소 가중 점수 − 중복·정책 감점, 최근 30개 유사도(문자 2-gram)·같은 시드·연속 카테고리 감점 | PASS (테스트) |
+| 주제 자동 선정 | **사회 이슈 트렌드 우선**: 카테고리별 검색어로 Google 뉴스 RSS(무료·키 없음) 최근 3일 기사 제목 수집 → 연예·정치 인물·범죄 기사 제외 → 갈등 신호(논란·찬반·형평성…) 상위 2개 카테고리의 제목을 Gemini에 넘겨 기존 주제와 같은 결의 질문형 주제 생성(인물·사건 단정·기사 숫자 금지) → 중복·정책 감점 후 트렌드 주제 우선. Gemini가 없으면 갈등 상위 카테고리의 시드에 가산점. 시드는 최근 20개 안에서만 재사용 금지(고갈 방지) | 트렌드 수집 PASS (실제 RSS, 12-04: 빈부격차 갈등 신호 11·직장 6) / 트렌드→Gemini 주제 **BLOCKED** (GEMINI_API_KEY 미등록, 모의 테스트 PASS) |
 | 자료 조사 | 한국은행 ECOS 공식 API (기준금리·소비자물가 전년동월비). 출처·URL·기준 시점·조회 시각·계산 근거 저장. 실패하면 숫자 없는 의견형 | PASS — **실제 ECOS 조회 성공** (소비자물가 2026년 10월 기준 전년비 2.8%, 기준금리 2026년 10월 연 3.00%) |
 | 콘텐츠 작성 | 전개 유형 A~G(현실 직격·이중잣대·비교·상황극·반전·통계·선택)를 재료에 맞춰 순환. Gemini 실패·한도 초과 시 오프라인 작성기 | PASS (오프라인) / Gemini 실호출 NOT_TESTED (키 없음, 모의 테스트 PASS) |
 | 품질·정책 검사 | 길이(이모지 UTF-8 바이트)·Hook·질문 마무리·제목-본문 일치·반대 관점·카드 순서·유형 요건 / 집단 비하·일반화·명예훼손·허위 뉴스 형식·댓글 강요·개인정보·**출처 없는 수치**·AI 표시. 실패하면 `REVIEW_REQUIRED` (게시 안 함) | PASS (시드 23개 × 3형식 전부 통과) |
@@ -30,7 +30,7 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 성과 분석 | 24h·72h·7일·누적 스냅샷, 계정 팔로워·클릭·조회, 미지원 지표 NULL, 표본 부족 판단 보류, 카테고리 가중치 ±20% 자동 조정(표본 8개 이상) | **실제 Insights 수집 PASS** (게시물 3개 누적 스냅샷·계정 지표, 오류 0) / 24h·72h 스냅샷은 시점 도래 후 확인 |
 | 대시보드 | `python -m app.main dashboard` → 오늘 콘텐츠·다음 게시·인증·사용량·검수·카드 넘기기·영상·성과·실행 버튼 | PASS (크롬에서 화면 확인) |
 | 자동 실행 | GitHub Actions `daily`(07:00 KST + 12:40·19:40 재시도), `insights`(09:10), `ci` + Claude Cloud 07:00 정시 트리거 | PASS — `ci`·`daily`(dry-run·publish-now·test-post)·`insights` 모두 GitHub 서버에서 성공, 실행 간 암호화 DB 이어 쓰기 확인 / 07:00 예약 실행 NOT_TESTED (12-02 첫 실행) |
-| 테스트 | `python -m pytest -q` | **134 passed** (로컬 Windows, 2026-12-04) |
+| 테스트 | `python -m pytest -q` | **145 passed** (로컬 Windows, 2026-12-04) |
 
 ---
 
@@ -47,7 +47,7 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 5 | 게시 실패 재시도 | 타임아웃이면 **재전송 금지** → 컨테이너 `status`(PUBLISHED/FINISHED) 조회로 판정. DB가 사라져도 게시 전 최근 게시물 본문 지문 대조 | 공식 문서의 컨테이너 상태값을 이용하면 "보냈는지 모르는" 상황을 확정할 수 있다 |
 | 6 | 미디어 호스팅 1순위 R2 | **기본 GitHub Pages**, R2는 선택 | R2는 무료 한도 안이어도 결제 수단 등록이 필요하다(자동 과금 위험 원칙과 충돌). 저장소가 공개라 Pages가 추가 비용·계정 없이 된다 |
 | 7 | 통계 조사 | **ECOS 공식 API만** 숫자 출처로 인정, 검증된 사실 문자열에 없는 숫자는 정책 검사에서 차단, 사실 문장은 통계형(F)에서만 본문에 | LLM이 숫자를 지어내는 것을 코드로 막는다. 맥락 없는 숫자 나열도 막는다 |
-| 8 | 매일 Gemini 생성 | 사람이 검토한 **시드 은행 + Gemini 보충**, Gemini 실패 시 시드로 계속 | 무료 RPD(실측 20회)가 작다. 키가 없어도 매일 게시가 끊기지 않는다 (FactBokAI 3.0의 "승인된 재료" 원칙) |
+| 8 | 매일 Gemini 생성 | **뉴스 트렌드 → Gemini 주제**(같은 결, 갈등 신호 큰 카테고리) 우선 + 사람이 검토한 **시드 은행**은 예비, Gemini 실패 시 시드로 계속 | 무료 RPD(실측 20회)가 작다. 키가 없어도 매일 게시가 끊기지 않는다 (FactBokAI 3.0의 "승인된 재료" 원칙) |
 | 9 | 디자인 | "AI 포스터 느낌" 금지: 그라데이션·글로우 없음, 여백·타이포그래피 중심, 노란 강조 1색, 작은 메타 라벨·페이지 번호·가는 선, 형광펜 강조, 아주 약한 종이 질감 | 사용자 요청 (자연스럽고 트렌디한 미니멀) |
 | 10 | 게시 형식 | **투표일이면 TEXT+투표**, 아니면 카드형 비중(IMAGE 25·CAROUSEL 35·VIDEO 10) × 최근 부족분 (TEXT 비중 30은 투표가 꺼졌을 때만 쓰임), 공개 호스팅이 없으면 자동 TEXT, 렌더·영상 실패 시 한 단계 단순 형식으로 대체 | 이미지 호스팅 문제로 하루 게시가 통째로 빠지지 않게 |
 | 11 | 주제 태그 | 카테고리별 `topic_tag`(결혼·연애·세대·빈부격차·경제·직장·육아·소비) | 2025-07 추가된 공식 파라미터. 주제 피드 노출 |
@@ -90,7 +90,7 @@ app/
   config.py schemas.py 설정(YAML+env)·Pydantic 모델
   ai/                  gemini.py(무료 한도·429 차단) usage.py(provider_usage 원장)
   topics/              selector.py (후보·점수·중복·연속 카테고리)
-  research/            ecos.py researcher.py
+  research/            ecos.py researcher.py trends.py (뉴스 RSS 트렌드·갈등 신호)
   content/             composer.py (전개 유형·형식·본문·카드) poll.py (투표 선택지 검사·poll_attachment·결과 파싱)
   design/              layouts.py(8종) renderer.py fonts.py
   video/               builder.py (ffmpeg·규격 검사)
@@ -169,7 +169,7 @@ PC를 끄고도 돌려면 아래를 한 번만 하면 된다. 1~5를 마치기 �
 3. **로컬에서 토큰 받기** — `.env`에 `THREADS_APP_ID`, `THREADS_APP_SECRET` 입력 → `python -m app.main auth` → 주소를 열어 승인 → 리디렉션된 주소 전체를 붙여넣기. 장기 토큰과 사용자 ID가 `.env`에 저장된다(화면에 출력 안 함).
 4. **GitHub Secrets 등록** (저장소 Settings → Secrets and variables → Actions)
    - 필수: `THREADS_ACCESS_TOKEN`, `THREADS_USER_ID`, `STATE_DB_KEY`(아무 긴 무작위 문자열, 잃어버리면 이력 복원 불가)
-   - 권장: `THREADS_APP_ID`, `THREADS_APP_SECRET`, `GEMINI_API_KEY`(무료), `ECOS_API_KEY`(무료, 없으면 sample 키)
+   - 권장: `THREADS_APP_ID`, `THREADS_APP_SECRET`, `GEMINI_API_KEY`(무료, **없으면 트렌드 기반 새 주제를 만들 수 없고 시드만 씀**), `ECOS_API_KEY`(무료, 없으면 sample 키)
    - R2를 쓸 때만: `CLOUDFLARE_*` 5개 + Variable `ISSUEFLOW_MEDIA_HOST=cloudflare_r2`
 5. **GitHub Pages 켜기** (이미지·영상 공개 URL용) — 첫 `daily` 실행이 `gh-pages` 브랜치를 만든 뒤 Settings → Pages → Source: Deploy from a branch → `gh-pages` / root. 주소: `https://logic-phantom.github.io/IssueFlow-/`. (Pages를 안 켜면 자동으로 TEXT 게시만 한다)
 6. **테스트 게시** — Variables에 `THREADS_PUBLISH_ENABLED=true` → Actions → `daily` → Run workflow → mode `publish-now` → 요약의 `PUBLISHED <id> <permalink>`와 Threads 앱에서 실제 게시물 확인.
@@ -340,3 +340,17 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
   - 위험 주제는 주제 선정 단계에서 이미 빠지므로(정책 감점) 투표일 후보가 되지 않는다
 - 모의 실행(빈 DB, 오프라인, 30일): 22일 중 8일 투표일, 연속 없음, 7일 상한 작동. 판단 이유는 콘텐츠 notes에 남는다 (예: "투표일: 토론 점수 0.94 …", "토론 점수 0.48 < 0.75 → 카드형").
 - 검증: `pytest` **134 passed** (투표일 테스트 8개 추가).
+
+### 2026-12-04 — 사회 이슈 트렌드로 주제 만들기
+- 사용자 요청: 정해 둔 주제만 돌리지 말고 사회 분열 이슈 트렌드를 읽어 만들 것, 단 기존 주제와 결이 비슷한 것으로.
+- 트렌드 소스 검토: Google 트렌드 인기 검색어(RSS)는 연예·스포츠 위주라 제외. **Google 뉴스 RSS 검색**(무료, 키 없음)을 카테고리별 `trend_terms`(config/categories.yaml)로 조회.
+- 흐름 (`app/research/trends.py`, `app/topics/selector.py`)
+  1. 8개 카테고리 × 최근 3일 기사 제목 최대 30건. 연예(♥·열애·아이돌…)·정치 인물(정당·의원·장관…)·범죄 사건 기사, 연예·스포츠 매체 제외 (`trends.exclude_*`).
+  2. 제목의 갈등 신호(`trends.division_words`) 수로 카테고리 열기 → 상위 2개 카테고리 제목 10건씩을 Gemini `trend_topics` 프롬프트에 넣어 주제 4개 생성. 기존 주제의 결(일상의 구조적 불공정·이중잣대·압박)을 예시로 주고, 특정 사건·인물·정당·기사 숫자 금지.
+  3. 트렌드 주제도 같은 중복(최근 제목 유사도)·정책 감점을 받고, 통과하면 시드보다 먼저 고른다. 이후 작성·품질·정책 검사·투표일 판단은 기존과 같다.
+  4. Gemini가 없거나 한도 초과면: 갈등 상위 카테고리에서 지금 뉴스에 나오는 키워드를 가진 시드에 interest +0.15. 트렌드 주제를 Gemini가 못 쓰면 시드 주제로 그날 게시를 이어 간다.
+  5. 기사 제목은 발상 재료로만 쓰고 게시 본문에 인용하지 않는다. 같은 날 재실행은 DB에 저장한 트렌드를 다시 쓴다(실패 결과는 저장 안 함).
+- 시드 고갈 수정: 시드 24개 < 최근 창 30이라 약 25일 뒤 `NoTopicAvailable`로 멈추던 문제 → 시드는 최근 20개(`topics.seed_reuse_window`) 안에서만 재사용 금지. 오프라인 60일 모의 실행 끝까지 PASS.
+- 실제 확인: `python -m app.main topic` — 실제 RSS 수집 PASS (빈부격차 갈등 신호 11·직장 6 상위), Gemini 없이 빈부격차 시드가 트렌드 연관으로 선택됨.
+- 검증: `pytest` **145 passed** (트렌드 테스트 10개 추가, 테스트는 가짜 RSS·가짜 Gemini만 사용).
+- **BLOCKED (사람 작업)**: `GEMINI_API_KEY`가 GitHub Secrets·로컬 `.env` 모두 없음 → 트렌드에서 새 주제를 만드는 부분은 키를 넣어야 동작. Google AI Studio(aistudio.google.com)에서 무료 키 발급 → 저장소 Settings → Secrets → `GEMINI_API_KEY`. 결제 수단 연결 없는 무료 등급으로 둔다 (원칙 ① 무료 한도).

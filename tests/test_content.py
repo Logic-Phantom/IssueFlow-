@@ -63,10 +63,21 @@ def test_category_streak_penalty(settings, db):
 
 
 def test_no_topic_when_all_used(settings, db):
+    settings.raw["topics"]["seed_reuse_window"] = 30  # 모든 시드가 재사용 금지 구간 안
     for s in settings.seeds:
         _insert_post(db, s)
     with pytest.raises(NoTopicAvailable):
         select_topic(settings, db, "2026-12-30")
+
+
+def test_old_seed_reusable_after_window(settings, db):
+    """시드 수(24) < 최근 창(30)이라도 고갈되지 않는다: seed_reuse_window보다 오래된 시드는 다시 쓴다."""
+    win = int(settings.get("topics.seed_reuse_window"))
+    seeds = settings.seeds
+    for i, s in enumerate(seeds):  # 앞쪽 시드일수록 오래 전에 씀
+        _insert_post(db, s, run_date=f"2026-11-{i + 1:02d}")
+    chosen, _ = select_topic(settings, db, "2026-12-30")
+    assert chosen.seed_id in {s["id"] for s in seeds[: len(seeds) - win]}
 
 
 def test_research_ecos_facts_have_source(settings, db, ecos):

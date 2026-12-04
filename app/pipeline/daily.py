@@ -23,6 +23,7 @@ from app.quality.policy import check_policy
 from app.quality.quality import check_quality
 from app.research.ecos import EcosClient
 from app.research.researcher import research
+from app.research.trends import TrendReport, fetch_trends
 from app.scheduler.scheduler import publish_window
 from app.schemas import ContentPackage, Draft, PostFormat, Report, Slide
 from app.schemas import PublishStatus as S
@@ -87,8 +88,13 @@ def update_package(db: Database, pkg: ContentPackage) -> None:
 # ---------------------------------------------------------------- 단계
 def step_generate(settings: Settings, db: Database, run_date: str, gemini: GeminiClient | None, media_ok: bool,
                   offline_research: bool = False, ecos: EcosClient | None = None,
-                  force_format: PostFormat | None = None) -> tuple[int, ContentPackage]:
-    chosen, scored = select_topic(settings, db, run_date, gemini)
+                  force_format: PostFormat | None = None, trends: TrendReport | None = None) -> tuple[int, ContentPackage]:
+    if trends is None and not offline_research and settings.get("trends.enabled", True):
+        try:
+            trends = fetch_trends(settings, run_date, db=db)
+        except Exception as exc:  # 트렌드는 보조 재료: 실패해도 시드로 계속
+            log.warning("트렌드 수집 실패 → 시드로 계속: %s", exc)
+    chosen, scored = select_topic(settings, db, run_date, gemini, trends=trends)
     topic_id = save_candidates(db, run_date, scored, chosen)
     facts = research(settings, db, chosen, client=ecos, offline=offline_research)
     try:
@@ -101,6 +107,8 @@ def step_generate(settings: Settings, db: Database, run_date: str, gemini: Gemin
         facts = research(settings, db, alt, client=ecos, offline=offline_research)
         pkg = write_content(settings, db, alt, facts, run_date, None, media_ok, force_format)
         chosen = alt
+    src = {"trend": "뉴스 트렌드", "gemini": "Gemini 아이디어", "bank": "시드"}.get(chosen.source, chosen.source)
+    pkg.notes.insert(0, f"주제 출처: {src}" + (f" — {chosen.notes[0]}" if chosen.notes and chosen.notes[0].startswith("트렌드") else ""))
     cid = save_package(db, pkg, topic_id, chosen.seed_id)
     pkg.content_id = cid
     return cid, pkg
