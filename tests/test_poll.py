@@ -1,0 +1,125 @@
+"""Threads 투표(poll_attachment): TEXT에만 첨부, 선택지 규칙, 정책 검사, 결과는 내부 DB에만 (공개 후속 글 없음)."""
+
+from __future__ import annotations
+
+import json
+from datetime import timedelta, timezone
+
+import pytest
+
+from app.analytics.collector import collect
+from app.content import poll as pollmod
+from app.pipeline.daily import step_check, step_generate, step_render
+from app.publish.service import PublishService
+from app.quality.policy import check_policy
+from app.quality.quality import check_quality
+from app.schemas import PostFormat
+from app.utils.timeutil import now
+
+
+@pytest.fixture
+def live(monkeypatch):
+    monkeypatch.setenv("THREADS_PUBLISH_ENABLED", "true")
+
+
+def _make(settings, db, fmt):
+    cid, pkg = step_generate(settings, db, "2026-11-30", None, True, offline_research=True, force_format=fmt)
+    if fmt != PostFormat.TEXT:
+        step_render(settings, db, pkg)
+    q, p = step_check(settings, db, pkg)
+    assert q.passed and p.passed, (q.summary(), p.summary())
+    return cid, pkg
+
+
+def _created(fake):
+    return [b for m, p, b in fake.calls if m == "POST" and p.endswith("/threads")]
+
+
+def test_all_seed_polls_follow_official_limits(settings):
+    for seed in settings.seeds:
+        assert not pollmod.problems(settings, seed["poll"]), seed["id"]
+        assert not any(ch.isdigit() for o in seed["poll"] for ch in o), seed["id"]  # 출처 없는 숫자 금지
+
+
+def test_text_post_has_poll_attachment(settings, db, fake, public_host, live):
+    cid, pkg = _make(settings, db, PostFormat.TEXT)
+    assert pkg.draft.poll
+    res = PublishService(settings, db, fake.client(), public_host, sleep=lambda s: None).publish(cid, live=True)
+    assert res.status == "PUBLISHED"
+    body = _created(fake)[0]
+    att = json.loads(body["poll_attachment"])
+    assert list(att) == pollmod.KEYS[: len(pkg.draft.poll)] and list(att.values()) == pkg.draft.poll
+
+
+@pytest.mark.parametrize("fmt", [PostFormat.IMAGE, PostFormat.CAROUSEL])
+def test_media_posts_never_get_poll(settings, db, fake, public_host, live, fmt):
+    """공식 문서: 투표는 텍스트 전용 게시물에만. 다른 형식에 넣으면 API 오류."""
+    cid, _ = _make(settings, db, fmt)
+    PublishService(settings, db, fake.client(), public_host, sleep=lambda s: None).publish(cid, live=True)
+    assert all("poll_attachment" not in b for b in _created(fake))
+
+
+def test_poll_disabled_by_config(settings, db, fake, public_host, live):
+    settings.raw["poll"]["enabled"] = False
+    cid, _ = _make(settings, db, PostFormat.TEXT)
+    PublishService(settings, db, fake.client(), public_host, sleep=lambda s: None).publish(cid, live=True)
+    assert "poll_attachment" not in _created(fake)[0]
+
+
+def test_dry_run_payload_includes_poll(settings, db, public_host):
+    cid, _ = _make(settings, db, PostFormat.TEXT)
+    res = PublishService(settings, db, None, public_host).publish(cid, live=False)
+    assert res.status == "READY" and "poll_attachment" in res.payloads[0]
+
+
+def test_invalid_poll_blocks_quality(settings, db):
+    _, pkg = step_generate(settings, db, "2026-11-30", None, True, offline_research=True, force_format=PostFormat.TEXT)
+    pkg.draft.poll = ["가" * 26, "나"]
+    rep = check_quality(settings, pkg)
+    assert not rep.passed and any(c.name == "투표 선택지" for c in rep.failures())
+    pkg.draft.poll = ["하나뿐"]
+    assert not check_quality(settings, pkg).passed
+
+
+def test_poll_options_get_policy_check(settings, db):
+    _, pkg = step_generate(settings, db, "2026-11-30", None, True, offline_research=True, force_format=PostFormat.TEXT)
+    pkg.draft.poll = ["맘충 때문", "잘 모르겠다"]
+    assert any(c.name == "집단 비하·혐오 표현" for c in check_policy(settings, pkg).failures())
+    pkg.draft.poll = ["대부분 그렇다", "3명 중 1명"]
+    assert any(c.name.startswith("출처 없는 수치") for c in check_policy(settings, pkg).failures())
+
+
+def test_gemini_poll_cleaned(settings):
+    assert pollmod.clean(settings, ["그렇다", "아니다"]) == ["그렇다", "아니다"]
+    assert pollmod.clean(settings, ["그렇다"]) == []
+    assert pollmod.clean(settings, ["a", "b", "c", "d", "e"]) == []
+    assert pollmod.clean(settings, ["같다", "같다"]) == []
+    assert pollmod.clean(settings, "그렇다") == []
+
+
+def test_poll_results_saved_internally_only(settings, db, fake, public_host, live, monkeypatch):
+    """결과는 암호화 DB(poll_results)에만. 후속 글·답글을 게시하지 않는다. 마감 뒤에는 더 조회하지 않는다."""
+    cid, pkg = _make(settings, db, PostFormat.TEXT)
+    PublishService(settings, db, fake.client(), public_host, sleep=lambda s: None).publish(cid, live=True)
+    posts_before = len(_created(fake))
+    fake.poll_expiration = (now() + timedelta(hours=24)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+0000")
+    res = collect(settings, db, fake.client())
+    assert res["polls"] == 1
+    row = db.one("SELECT * FROM poll_results WHERE content_id = ?", (cid,))
+    assert json.loads(row["options"]) == pkg.draft.poll and row["total_votes"] == 30 and row["final"] == 0
+    monkeypatch.setenv("ISSUEFLOW_NOW", (now() + timedelta(hours=25)).isoformat())
+    fake.poll_votes = 41
+    collect(settings, db, fake.client())
+    row = db.one("SELECT * FROM poll_results WHERE content_id = ?", (cid,))
+    assert row["final"] == 1 and row["total_votes"] == 41
+    assert collect(settings, db, fake.client())["polls"] == 0  # 마감 확정 뒤 재조회 없음
+    assert len(_created(fake)) == posts_before  # 결과로 새 글·답글을 올리지 않는다
+    assert not any("reply_to_id" in b or "quote_post_id" in b for b in _created(fake))
+
+
+def test_parse_result_only_ab():
+    r = pollmod.parse_result({"poll_attachment": {"option_a": "예", "option_b": "아니오", "option_a_votes_percentage": 0.7,
+                                                  "option_b_votes_percentage": 0.3, "total_votes": 10,
+                                                  "expiration_timestamp": "2026-12-05T07:00:00+0000"}})
+    assert r == {"options": ["예", "아니오"], "percentages": [0.7, 0.3], "total_votes": 10, "expiration": "2026-12-05T07:00:00+0000"}
+    assert pollmod.parse_result({"id": "1"}) is None

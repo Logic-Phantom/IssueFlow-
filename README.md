@@ -23,13 +23,14 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 디자인 | 미니멀 에디토리얼 레이아웃 8종 × 팔레트 6종. 최근 3개 레이아웃 회피, 카드마다 다른 배경, 텍스트 넘침 = 렌더 실패(다른 레이아웃으로 재시도 → 그래도 넘치면 TEXT로 대체), PNG+JPG, 1080×1350 | PASS |
 | 영상 | 카드 → 1080×1920 · H.264 yuv420p · 30fps · AAC(무음) · faststart · 4초/장 + 0.6초 디졸브. ffmpeg로 규격 자동 검사, 실패 시 캐러셀로 대체 | PASS (로컬 9초) |
 | Threads 게시 | TEXT·IMAGE·CAROUSEL(자식 → 처리 확인 → 부모)·VIDEO, topic_tag, is_made_with_ai(캐러셀은 부모만), 게시 후 ID 조회 확인 | **4개 형식 모두 실제 게시 PASS** — CAROUSEL·TEXT·IMAGE(12-01), VIDEO(12-02) / 13장 |
+| Threads 투표 | TEXT 게시물에 마지막 질문과 짝을 이루는 투표(`poll_attachment`, 선택지 2~4개·각 25자 이하) 첨부. 시드 24개 모두 사람 검토용 선택지 보유, Gemini 선택지는 규칙 위반 시 버리고 투표 없이 게시. 선택지도 품질·정책 검사 대상. 결과는 **공개 후속 글 없이** 암호화 DB(`poll_results`)에만 저장 | PASS (모의 테스트·CLI dry-run 페이로드) / **실제 투표 게시 NOT_TESTED** |
 | 중복 게시 방지 | 상태 머신 8단계, 타임아웃 시 재전송 대신 컨테이너 상태·최근 게시물 조회, DB 유실 시에도 Threads 최근 게시물 본문 지문으로 차단, 하루 1개 | PASS (모의: 타임아웃·5xx·중단 재시작·DB 유실·3회 실행) |
 | OAuth·토큰 | 인증 URL → 코드 → 단기 → 장기(60일) → 7일마다 자동 갱신, 갱신 토큰 암호화 보관, 만료 감지·경고 | **실제 연결 PASS** (Meta 앱 IssueFlow, @lim_loni, 장기 토큰 만료 2027-01-30, Actions `auth status` valid) / 자동 갱신 NOT_TESTED (발급 24시간 이후 첫 실행) |
 | 미디어 호스팅 | GitHub Pages(기본, 무료) / Cloudflare R2(선택) / local(dry-run). 덮어쓰기 금지, 무료 한도 초과 시 중단, 공개 URL 열림 확인 후 게시, 보관 14일 | **PASS** — Pages 활성화(https://logic-phantom.github.io/IssueFlow-/), 카드 7장 업로드 후 Threads가 가져감 |
 | 성과 분석 | 24h·72h·7일·누적 스냅샷, 계정 팔로워·클릭·조회, 미지원 지표 NULL, 표본 부족 판단 보류, 카테고리 가중치 ±20% 자동 조정(표본 8개 이상) | **실제 Insights 수집 PASS** (게시물 3개 누적 스냅샷·계정 지표, 오류 0) / 24h·72h 스냅샷은 시점 도래 후 확인 |
 | 대시보드 | `python -m app.main dashboard` → 오늘 콘텐츠·다음 게시·인증·사용량·검수·카드 넘기기·영상·성과·실행 버튼 | PASS (크롬에서 화면 확인) |
 | 자동 실행 | GitHub Actions `daily`(07:00 KST + 12:40·19:40 재시도), `insights`(09:10), `ci` + Claude Cloud 07:00 정시 트리거 | PASS — `ci`·`daily`(dry-run·publish-now·test-post)·`insights` 모두 GitHub 서버에서 성공, 실행 간 암호화 DB 이어 쓰기 확인 / 07:00 예약 실행 NOT_TESTED (12-02 첫 실행) |
-| 테스트 | `python -m pytest -q` | **115 passed** (로컬 Windows·CI Ubuntu) |
+| 테스트 | `python -m pytest -q` | **126 passed** (로컬 Windows, 2026-12-04) |
 
 ---
 
@@ -53,6 +54,9 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 12 | 동시 실행 | daily·insights가 **같은 concurrency 그룹** | 둘 다 같은 암호화 DB를 쓰므로 병합 불가능한 충돌을 원천 차단 (FactBokAI는 파일을 나눠 해결) |
 | 13 | 성과 개선 | 카테고리 가중치 자동 조정은 ±20% 상한, 표본 8개 미만이면 보류, 정책 경고가 있던 게시물은 계산 제외 | 조회수만 높은 위험 콘텐츠를 확대하지 않는다 |
 | 14 | — | `REVIEW_REQUIRED`면 종료 코드 3으로 Actions가 실패 표시 → 알림 | 사람이 볼 일이 생기면 바로 안다 |
+| 15 | — | **Threads 투표 첨부 (TEXT 전용)**, 결과 후속 글은 만들지 않음 | 토론형 주제와 잘 맞는다. 결과는 투표한 사람이 Threads에서 실시간으로 보게 두고(사용자 결정 2026-12-04), 공개 게시는 하지 않는다 |
+
+투표 공식 문서 확인(2026-12-04, `docs/threads/create-posts/polls`): 컨테이너 생성 시 `poll_attachment={"option_a","option_b","option_c"?,"option_d"?}`, **텍스트 전용 게시물에만**, 선택지 2~4개·각 1~25자, 권한 `threads_basic`·`threads_content_publish`(추가 권한 없음). 결과는 `GET /{media-id}?fields=poll_attachment{option_a..d, option_*_votes_percentage, total_votes, expiration_timestamp}`. 투표 기간을 정하는 파라미터와 결과 공개 범위 옵션은 문서에 없다 (Threads 앱 기본 동작을 따른다).
 
 공식 문서 확인(2026-11-30, developers.facebook.com/docs/threads): 호스트 `graph.threads.com`(또는 `.net`) v1.0, 텍스트 500자(이모지는 UTF-8 바이트), 캐러셀 2~20장(게시 한도 1개로 계산), 컨테이너 상태 `IN_PROGRESS/FINISHED/PUBLISHED/ERROR/EXPIRED(24시간)`, 생성 후 약 30초 뒤 게시, 상태 조회는 1분 간격 최대 5분, 24시간 250개, `is_made_with_ai`는 캐러셀 부모에만, 장기 토큰 60일·발급 24시간 뒤부터 갱신, 이미지 JPEG/PNG 8MB, 영상 MP4/MOV·H.264/HEVC·23~60fps·AAC·최대 5분·1GB. **프로필 조회수(profile views) 지표는 API에 없다 → 항상 NULL.**
 
@@ -87,7 +91,7 @@ app/
   ai/                  gemini.py(무료 한도·429 차단) usage.py(provider_usage 원장)
   topics/              selector.py (후보·점수·중복·연속 카테고리)
   research/            ecos.py researcher.py
-  content/             composer.py (전개 유형·형식·본문·카드)
+  content/             composer.py (전개 유형·형식·본문·카드) poll.py (투표 선택지 검사·poll_attachment·결과 파싱)
   design/              layouts.py(8종) renderer.py fonts.py
   video/               builder.py (ffmpeg·규격 검사)
   quality/             quality.py policy.py
@@ -103,7 +107,7 @@ scripts/ state_commit.sh dispatch_daily.py
 .github/workflows/  ci.yml daily.yml insights.yml
 ```
 
-DB 테이블: topics · research_sources · content_posts · content_assets · content_versions · design_templates · render_jobs · quality_reports · policy_reports · publish_queue · publish_attempts · threads_accounts · token_metadata · performance_snapshots · provider_usage · daily_operations · system_logs · schema_migrations (+ kv_store). 토큰 원문·App Secret은 DB에 없다 (지문·만료일만).
+DB 테이블: topics · research_sources · content_posts · content_assets · content_versions · design_templates · render_jobs · quality_reports · policy_reports · publish_queue · publish_attempts · threads_accounts · token_metadata · performance_snapshots · provider_usage · daily_operations · system_logs · schema_migrations (+ kv_store · poll_results(마이그레이션 2)). 토큰 원문·App Secret은 DB에 없다 (지문·만료일만).
 
 게시 상태: `PENDING → CREATING_CONTAINER → PROCESSING → READY → PUBLISHING → PUBLISHED` / `FAILED` / `REVIEW_REQUIRED`
 오류 분류: `AUTH`(190·401) · `PERMISSION`(10·403) · `RATE_LIMIT`(4·17·32·613·429) · `VALIDATION`(400) · `MEDIA`(컨테이너 ERROR) · `TRANSIENT`(5xx·네트워크, 재시도) · `UNCERTAIN`(게시 응답 유실, 재전송 금지) · `QUOTA`(무료 호스팅 한도)
@@ -209,7 +213,9 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 - 집단(성별·세대·혼인 여부·계층) 자체를 공격하는 표현은 차단, 이슈에 대한 강한 비판은 허용.
 - 숫자는 ECOS에서 받은 검증된 사실 문자열에 있는 것만. "가정·예를 들어" 문장의 숫자는 가정으로 허용.
 - 자동 답글·자동 팔로우·좋아요 기능은 없다. 댓글·공유 강요 문구는 차단.
-- 시드 추가: `config/topic_bank.yaml`에 항목 추가 (숫자 없이). 카테고리 추가: `config/categories.yaml`.
+- 투표 선택지(`poll`)도 같은 정책 검사(집단 비하·출처 없는 숫자 등)를 받는다. 한쪽을 조롱하거나 유도하는 선택지는 쓰지 않는다.
+- 투표 결과로 후속 글·답글을 자동 게시하지 않는다. 결과는 `insights` 실행 때 암호화 DB에만 저장하고, 마감 뒤 한 번 더 받아 확정(`final=1`)한다.
+- 시드 추가: `config/topic_bank.yaml`에 항목 추가 (숫자 없이, `poll` 선택지 2~4개·각 25자 이하). 카테고리 추가: `config/categories.yaml`.
 
 ## 10. 테스트 (2026-12-01, Windows 11 · Ubuntu CI · Python 3.12)
 
@@ -312,3 +318,14 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 - `daily` test-post VIDEO (run 46774150056) → "결혼식은 하루인데 비용은 왜 몇 년치일까" 1080×1920 H.264/AAC 세로 영상 — media `18144724099744384` ([게시물](https://www.threads.com/@issue.plow/post/DgbNaWVJ0Y8oqtGpGsnFzF5sneyiab5lfbtkhI0)) **PASS**
 - 확인: Threads API 조회 결과 `media_type=VIDEO`, Threads CDN mp4로 처리 완료. 최근 게시물 목록에 VIDEO·CAROUSEL_ALBUM×2·IMAGE·TEXT_POST 5개 모두 존재.
 - 이로써 완료 기준 11~14(TEXT·IMAGE·CAROUSEL·VIDEO 테스트 게시) 모두 실제 PASS.
+
+### 2026-12-04 — Threads 투표 첨부
+- 공식 문서 확인: 투표(`poll_attachment`)는 **텍스트 전용 게시물에만**, 선택지 2~4개·각 1~25자, 추가 권한 없음. 결과는 게시물 조회 필드 `poll_attachment{…}`.
+- 결정: 다음 날 결과 후속 글은 **만들지 않는다**. 결과는 투표한 사람이 Threads에서 실시간으로 보게 둔다 (사용자 요청). IssueFlow는 결과를 암호화 DB에만 기록한다.
+- 구현
+  - `config/settings.yaml` `poll` 항목(켜기·형식·선택지 수·글자 수·결과 수집), `app/content/poll.py`.
+  - 시드 24개에 마지막 질문과 짝을 이루는 `poll` 선택지 추가 (숫자 없음). Gemini 프롬프트에 `poll` 필드 추가, 규칙 위반이면 버리고 투표 없이 게시.
+  - 품질 검사 "투표 선택지"(TEXT일 때), 정책 검사 대상에 선택지 포함. 게시 페이로드에 `poll_attachment`(TEXT만, IMAGE·CAROUSEL·VIDEO에는 넣지 않음).
+  - `insights` 성과 수집이 `poll_results`(DB 마이그레이션 2)에 득표율·총 투표 수·마감 시각 저장.
+- 검증: `pytest` **126 passed** (투표 테스트 11개 추가). CLI dry-run에서 TEXT 페이로드에 `poll_attachment` 확인.
+- 남은 확인: **실제 투표 게시 NOT_TESTED** — 다음 TEXT 형식 날(형식 비중 30%) 자동 게시 또는 Actions `daily` → `test-post` + `TEXT`로 확인. 실제 결과 조회 응답 형식도 그때 확인한다.

@@ -17,7 +17,7 @@ NAMED_RE = re.compile(r"[가-힣]{2,4}\s?(씨|회장|대표|의원|장관|사장
 
 
 def all_text(pkg: ContentPackage) -> str:
-    parts = [pkg.text, pkg.draft.title]
+    parts = [pkg.text, pkg.draft.title, *pkg.draft.poll]  # 투표 선택지도 같은 정책 검사를 받는다
     for s in pkg.slides:
         parts += [s.title, s.body, s.emphasis, s.left_label, s.left, s.right_label, s.right]
     return "\n".join(p for p in parts if p)

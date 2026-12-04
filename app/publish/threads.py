@@ -7,6 +7,8 @@
 - 상태: GET /{container-id}?fields=status,error_message → IN_PROGRESS|FINISHED|PUBLISHED|ERROR|EXPIRED(24h)
 - 한도: GET /{user-id}/threads_publishing_limit?fields=quota_usage,config (24시간 250개, 캐러셀=1개)
 - 조회: GET /{user-id}/threads?fields=id,text,timestamp,permalink,media_type
+- 투표 (2026-12-04 확인): 컨테이너 poll_attachment={"option_a".."option_d"} (TEXT 전용, 2~4개, 1~25자)
+            GET /{media-id}?fields=poll_attachment{option_a,...,option_a_votes_percentage,...,total_votes,expiration_timestamp}
 - 인사이트: GET /{media-id}/insights?metric=views,likes,replies,reposts,quotes,shares
             GET /{user-id}/threads_insights?metric=views,likes,replies,reposts,quotes,clicks,followers_count
 """
@@ -101,6 +103,12 @@ class ThreadsClient(Publisher):
 
     def get_media(self, media_id: str) -> dict[str, Any]:
         return self._req("GET", media_id, {"fields": "id,permalink,timestamp,media_type,text,topic_tag"}, what="게시물 조회")
+
+    def poll_result(self, media_id: str) -> dict[str, Any] | None:
+        """투표 결과 조회 (내부 분석용). 투표가 없으면 None."""
+        from app.content.poll import fields_query, parse_result
+
+        return parse_result(self._req("GET", media_id, {"fields": fields_query()}, what="투표 결과 조회"))
 
     def list_threads(self, limit: int = 25, since: str | None = None) -> list[dict[str, Any]]:
         params = {"fields": "id,text,timestamp,permalink,media_type", "limit": limit}

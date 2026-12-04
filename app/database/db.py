@@ -214,6 +214,19 @@ MIGRATIONS: list[tuple[int, str]] = [
         updated_at TEXT NOT NULL
     );
     """),
+    (2, """
+    -- Threads 투표 결과 (내부 분석용, 공개 게시하지 않음). 게시물마다 최신 값 1행.
+    CREATE TABLE IF NOT EXISTS poll_results (
+        content_id INTEGER PRIMARY KEY,
+        threads_media_id TEXT NOT NULL,
+        options TEXT DEFAULT '[]',
+        percentages TEXT DEFAULT '[]',
+        total_votes INTEGER,
+        expiration TEXT DEFAULT '',
+        final INTEGER DEFAULT 0,
+        collected_at TEXT NOT NULL
+    );
+    """),
 ]
 
 

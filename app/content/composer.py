@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from app.ai.gemini import GeminiClient, GeminiError
 from app.ai.usage import QuotaExceeded
 from app.config import Settings
+from app.content import poll as pollmod
 from app.database.db import Database
 from app.schemas import ContentPackage, Contrast, Draft, Fact, PostFormat, Slide, TopicCandidate
 from app.utils.logger import get_logger
@@ -85,6 +86,7 @@ def offline_draft(settings: Settings, cand: TopicCandidate, facts: list[Fact]) -
         question=seed["question"], keywords=list(seed.get("keywords", [])),
         contrast=Contrast(**seed["contrast"]) if seed.get("contrast") else None,
         scene=list(seed.get("scene", []) or []), reversal=seed.get("reversal", "") or "", facts=facts,
+        poll=pollmod.clean(settings, seed.get("poll")),
     )
 
 
@@ -108,6 +110,7 @@ def gemini_draft(settings: Settings, gemini: GeminiClient, cand: TopicCandidate,
             contrast=Contrast(**contrast) if isinstance(contrast, dict) and all(contrast.get(k) for k in ("left_label", "left", "right_label", "right")) else None,
             scene=[str(x).strip() for x in (data.get("scene") or []) if str(x).strip()][:3],
             reversal=str(data.get("reversal") or "").strip(), facts=facts,
+            poll=pollmod.clean(settings, data.get("poll")),  # 규칙에 안 맞으면 투표 없이 게시
         )
     except (KeyError, ValidationError, TypeError) as exc:
         raise WriterError(f"Gemini 초안 형식 오류: {exc}") from exc
@@ -247,6 +250,8 @@ def write_content(settings: Settings, db: Database, cand: TopicCandidate, facts:
         fmt, why = choose_format(settings, db, run_date, media_ok)
     notes.append(f"형식 {fmt.value}: {why}")
 
+    if pollmod.applies(settings, fmt.value, draft.poll):
+        notes.append(f"투표 첨부: {' / '.join(draft.poll)}")
     limit = int(settings.get("threads.text_internal_limit", 450))
     return ContentPackage(
         run_date=run_date, category=cand.category, topic=cand.topic, structure=structure, format=fmt, draft=draft,

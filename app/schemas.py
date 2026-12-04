@@ -87,6 +87,7 @@ class Draft(BaseModel):
     scene: list[str] = Field(default_factory=list)
     reversal: str = ""
     facts: list[Fact] = Field(default_factory=list)
+    poll: list[str] = Field(default_factory=list)  # Threads 투표 선택지 (TEXT 게시물에만 붙는다)
 
 
 class Slide(BaseModel):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.config import Settings
+from app.content import poll as pollmod
 from app.schemas import CheckResult, ContentPackage, PostFormat, Report
 from app.utils.text import bigrams, threads_length
 
@@ -65,6 +66,9 @@ def check_quality(settings: Settings, pkg: ContentPackage) -> Report:
         bmax = int(q.get("slide_body_max_chars", 120))
         long_ = [i + 1 for i, s in enumerate(pkg.slides) if len(s.body) > bmax]
         checks.append(CheckResult(name="카드 본문 길이", passed=not long_, detail=f"초과 카드 {long_}" if long_ else ""))
+    if pollmod.applies(settings, pkg.format.value, d.poll):
+        bad = pollmod.problems(settings, d.poll)
+        checks.append(CheckResult(name="투표 선택지", passed=not bad, detail="; ".join(bad) or " / ".join(d.poll)))
     if pkg.format == PostFormat.IMAGE:
         checks.append(CheckResult(name="단일 이미지 구성", passed=len(pkg.slides) == 1, detail=f"{len(pkg.slides)}장"))
 

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from app.config import Settings
+from app.content import poll as pollmod
 from app.database.db import Database
 from app.media_host.base import HostError, HostQuotaExceeded, MediaHost
 from app.publish.base import ErrorKind, PublishError
@@ -95,7 +96,11 @@ class PublishService:
             common["topic_tag"] = c["topic_tag"]
         ai = bool(c.get("made_with_ai"))
         if fmt == "TEXT":
-            return [{"media_type": "TEXT", **common, "is_made_with_ai": ai}]
+            payload = {"media_type": "TEXT", **common, "is_made_with_ai": ai}
+            options = self.poll_options(c)
+            if pollmod.applies(self.s, fmt, options) and not pollmod.problems(self.s, options):
+                payload["poll_attachment"] = pollmod.attachment(options)
+            return [payload]
         if fmt == "IMAGE":
             return [{"media_type": "IMAGE", "image_url": urls[0], **common, "is_made_with_ai": ai}]
         if fmt == "VIDEO":
@@ -107,6 +112,13 @@ class PublishService:
             # is_made_with_ai는 부모에만 (자식에 넣으면 API 오류)
             return children + [{"media_type": "CAROUSEL", "children": "__CHILDREN__", **common, "is_made_with_ai": ai}]
         raise PublishError(f"알 수 없는 형식 {fmt}", ErrorKind.VALIDATION)
+
+    @staticmethod
+    def poll_options(c: dict[str, Any]) -> list[str]:
+        try:
+            return [str(o) for o in (json.loads(c.get("draft_json") or "{}").get("poll") or [])]
+        except (ValueError, AttributeError):
+            return []
 
     def media_files(self, content_id: int, fmt: str) -> list[dict[str, Any]]:
         kind = "video" if fmt == "VIDEO" else "image"

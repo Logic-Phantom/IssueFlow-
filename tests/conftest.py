@@ -60,6 +60,8 @@ class FakeThreads:
         self.quota_usage = 0
         self.insights_unsupported = {"shares"}
         self.container_status_seq: dict[str, list[str]] = {}
+        self.poll_votes = 30
+        self.poll_expiration = "2099-01-01T00:00:00+0000"
 
     def _id(self) -> str:
         self.seq += 1
@@ -97,7 +99,8 @@ class FakeThreads:
             mid = self._id()
             c["status"] = "PUBLISHED"
             post = {"id": mid, "text": c["params"].get("text", ""), "permalink": f"https://www.threads.com/@issueflow_tester/post/{mid}",
-                    "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S+0000", time.gmtime()), "media_type": c["params"].get("media_type")}
+                    "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S+0000", time.gmtime()), "media_type": c["params"].get("media_type"),
+                    "poll": c["params"].get("poll_attachment", "")}
             self.posts.insert(0, post)
             if self.fail_publish_timeout_once:
                 self.fail_publish_timeout_once = False
@@ -121,7 +124,7 @@ class FakeThreads:
             vals = {"views": 1500, "likes": 40, "replies": 12, "reposts": 3, "quotes": 1}
             return httpx.Response(200, json={"data": [{"name": m, "values": [{"value": vals.get(m, 0)}]} for m in ms]})
         if request.method == "GET" and path.endswith("/threads"):
-            return httpx.Response(200, json={"data": self.posts[: int(params.get("limit", 25))]})
+            return httpx.Response(200, json={"data": [{k: v for k, v in p.items() if k != "poll"} for p in self.posts[: int(params.get("limit", 25))]]})
         if request.method == "GET" and path in self.containers:
             seq = self.container_status_seq.get(path)
             if seq:
@@ -129,7 +132,14 @@ class FakeThreads:
             return httpx.Response(200, json={"id": path, "status": self.containers[path]["status"]})
         if request.method == "GET" and any(p["id"] == path for p in self.posts):
             p = next(p for p in self.posts if p["id"] == path)
-            return httpx.Response(200, json=p)
+            if "poll_attachment" in params.get("fields", ""):
+                opts = json.loads(p.get("poll") or "{}")
+                if not opts:
+                    return httpx.Response(200, json={"id": path})
+                pct = {f"{k}_votes_percentage": round(1 / len(opts), 2) for k in opts}
+                return httpx.Response(200, json={"id": path, "poll_attachment": {
+                    **opts, **pct, "total_votes": self.poll_votes, "expiration_timestamp": self.poll_expiration}})
+            return httpx.Response(200, json={k: v for k, v in p.items() if k != "poll"})
         return httpx.Response(404, json={"error": {"message": f"unknown {request.method} {path}", "code": 100}})
 
     def client(self, token: str = "TESTTOKEN123456"):
