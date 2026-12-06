@@ -367,4 +367,4 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
   - 안전망: 투표를 붙인 컨테이너가 400 검증 오류면 투표를 떼고 **한 번만** 다시 생성 (400은 컨테이너가 안 만들어진 것이 확실해 중복 게시 위험 없음. 타임아웃 규칙과 별개). `publish_attempts`에 `poll_rejected` 기록.
   - 모의 Threads 서버도 실제와 같이 25바이트 초과 선택지를 400으로 거부.
 - 검증: `pytest` **150 passed** (실패 선택지 재현·바이트 경계·API 거부 시 투표 없이 게시·실패한 날 이어서 게시 테스트 추가).
-- 12-07 콘텐츠 10은 다음 예약 실행(12:40 KST 전후)에서 투표 없이 게시될 예정 — 실제 결과는 실행 후 확인 필요 (**NOT_TESTED**).
+- 12-07 콘텐츠 10: 수동 실행(run 47718331196)에서 저장된 선택지(42·40바이트)를 버리고 투표 없이 게시 — media `18127151386942862` ([게시물](https://www.threads.com/@issue.plow/post/DgoEieoDr8y)) **PASS**
