@@ -51,7 +51,7 @@ poll:                           # Threads 투표 첨부 (공식 문서 2026-12-0
   formats: [TEXT]               # API가 텍스트 전용 게시물에만 투표를 허용한다. 다른 형식에 넣으면 오류
   min_options: 2                # 공식: 선택지 2~4개
   max_options: 4
-  option_max_chars: 25          # 공식: 선택지 1~25자
+  option_max_bytes: 25          # 공식 "1~25자"는 UTF-8 바이트 기준 (2026-12-07 실측). 한글 1자=3바이트 → 한글만이면 8자까지
   collect_results: true         # 성과 수집 때 투표 결과를 암호화 DB에만 저장 (공개 후속 글 없음)
   day:                          # 투표일 선정: 논쟁이 붙을 만한 날만 TEXT+투표, 나머지 날은 카드형(IMAGE·CAROUSEL·VIDEO)
     min_debate_score: 0.75      # 토론 점수 = 토론성×0.6 + 대립 구도(두 입장)×0.2 + 논쟁형 전개×0.2

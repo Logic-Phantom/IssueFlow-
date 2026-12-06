@@ -23,7 +23,7 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 디자인 | 미니멀 에디토리얼 레이아웃 8종 × 팔레트 6종. 최근 3개 레이아웃 회피, 카드마다 다른 배경, 텍스트 넘침 = 렌더 실패(다른 레이아웃으로 재시도 → 그래도 넘치면 TEXT로 대체), PNG+JPG, 1080×1350 | PASS |
 | 영상 | 카드 → 1080×1920 · H.264 yuv420p · 30fps · AAC(무음) · faststart · 4초/장 + 0.6초 디졸브. ffmpeg로 규격 자동 검사, 실패 시 캐러셀로 대체 | PASS (로컬 9초) |
 | Threads 게시 | TEXT·IMAGE·CAROUSEL(자식 → 처리 확인 → 부모)·VIDEO, topic_tag, is_made_with_ai(캐러셀은 부모만), 게시 후 ID 조회 확인 | **4개 형식 모두 실제 게시 PASS** — CAROUSEL·TEXT·IMAGE(12-01), VIDEO(12-02) / 13장 |
-| Threads 투표 | **투표일/카드형 날 구분**: 논쟁이 붙을 만한 날(토론 점수 ≥ 0.75, 연속 금지, 7일 최대 3회)만 TEXT+투표, 나머지 날은 카드형(IMAGE·CAROUSEL·VIDEO). 30일 모의 실행에서 약 1/3이 투표일. TEXT 게시물에 마지막 질문과 짝을 이루는 투표(`poll_attachment`, 선택지 2~4개·각 25자 이하) 첨부. 시드 24개 모두 사람 검토용 선택지 보유, Gemini 선택지는 규칙 위반 시 버리고 투표 없이 게시. 선택지도 품질·정책 검사 대상. 결과는 **공개 후속 글 없이** 암호화 DB(`poll_results`)에만 저장 | PASS (모의 테스트·CLI dry-run 페이로드) / **실제 투표 게시 NOT_TESTED** |
+| Threads 투표 | **투표일/카드형 날 구분**: 논쟁이 붙을 만한 날(토론 점수 ≥ 0.75, 연속 금지, 7일 최대 3회)만 TEXT+투표, 나머지 날은 카드형(IMAGE·CAROUSEL·VIDEO). 30일 모의 실행에서 약 1/3이 투표일. TEXT 게시물에 마지막 질문과 짝을 이루는 투표(`poll_attachment`, 선택지 2~4개·각 **UTF-8 25바이트 이하 = 한글 약 8자**) 첨부. 시드 24개 모두 사람 검토용 선택지 보유, Gemini 선택지는 규칙 위반 시 버리고 투표 없이 게시. 선택지도 품질·정책 검사 대상. 결과는 **공개 후속 글 없이** 암호화 DB(`poll_results`)에만 저장 | PASS (모의 테스트·CLI dry-run 페이로드, 길이 기준은 2026-12-07 실제 API 컨테이너 생성으로 확인) / **실제 투표 게시 NOT_TESTED** |
 | 중복 게시 방지 | 상태 머신 8단계, 타임아웃 시 재전송 대신 컨테이너 상태·최근 게시물 조회, DB 유실 시에도 Threads 최근 게시물 본문 지문으로 차단, 하루 1개 | PASS (모의: 타임아웃·5xx·중단 재시작·DB 유실·3회 실행) |
 | OAuth·토큰 | 인증 URL → 코드 → 단기 → 장기(60일) → 7일마다 자동 갱신, 갱신 토큰 암호화 보관, 만료 감지·경고 | **실제 연결 PASS** (Meta 앱 IssueFlow, @lim_loni, 장기 토큰 만료 2027-01-30, Actions `auth status` valid) / 자동 갱신 NOT_TESTED (발급 24시간 이후 첫 실행) |
 | 미디어 호스팅 | GitHub Pages(기본, 무료) / Cloudflare R2(선택) / local(dry-run). 덮어쓰기 금지, 무료 한도 초과 시 중단, 공개 URL 열림 확인 후 게시, 보관 14일 | **PASS** — Pages 활성화(https://logic-phantom.github.io/IssueFlow-/), 카드 7장 업로드 후 Threads가 가져감 |
@@ -56,7 +56,7 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 14 | — | `REVIEW_REQUIRED`면 종료 코드 3으로 Actions가 실패 표시 → 알림 | 사람이 볼 일이 생기면 바로 안다 |
 | 15 | — | **Threads 투표 첨부 (TEXT 전용)**, 날마다 투표일/카드형 날을 나눔, 결과 후속 글은 만들지 않음 | 토론형 주제와 잘 맞는다. 결과는 투표한 사람이 Threads에서 실시간으로 보게 두고(사용자 결정 2026-12-04), 공개 게시는 하지 않는다 |
 
-투표 공식 문서 확인(2026-12-04, `docs/threads/create-posts/polls`): 컨테이너 생성 시 `poll_attachment={"option_a","option_b","option_c"?,"option_d"?}`, **텍스트 전용 게시물에만**, 선택지 2~4개·각 1~25자, 권한 `threads_basic`·`threads_content_publish`(추가 권한 없음). 결과는 `GET /{media-id}?fields=poll_attachment{option_a..d, option_*_votes_percentage, total_votes, expiration_timestamp}`. 투표 기간을 정하는 파라미터와 결과 공개 범위 옵션은 문서에 없다 (Threads 앱 기본 동작을 따른다).
+투표 공식 문서 확인(2026-12-04, `docs/threads/create-posts/polls`): 컨테이너 생성 시 `poll_attachment={"option_a","option_b","option_c"?,"option_d"?}`, **텍스트 전용 게시물에만**, 선택지 2~4개·각 1~25자(**실제로는 UTF-8 바이트 기준**, 2026-12-07 실측), 권한 `threads_basic`·`threads_content_publish`(추가 권한 없음). 결과는 `GET /{media-id}?fields=poll_attachment{option_a..d, option_*_votes_percentage, total_votes, expiration_timestamp}`. 투표 기간을 정하는 파라미터와 결과 공개 범위 옵션은 문서에 없다 (Threads 앱 기본 동작을 따른다).
 
 공식 문서 확인(2026-11-30, developers.facebook.com/docs/threads): 호스트 `graph.threads.com`(또는 `.net`) v1.0, 텍스트 500자(이모지는 UTF-8 바이트), 캐러셀 2~20장(게시 한도 1개로 계산), 컨테이너 상태 `IN_PROGRESS/FINISHED/PUBLISHED/ERROR/EXPIRED(24시간)`, 생성 후 약 30초 뒤 게시, 상태 조회는 1분 간격 최대 5분, 24시간 250개, `is_made_with_ai`는 캐러셀 부모에만, 장기 토큰 60일·발급 24시간 뒤부터 갱신, 이미지 JPEG/PNG 8MB, 영상 MP4/MOV·H.264/HEVC·23~60fps·AAC·최대 5분·1GB. **프로필 조회수(profile views) 지표는 API에 없다 → 항상 NULL.**
 
@@ -215,7 +215,7 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 - 자동 답글·자동 팔로우·좋아요 기능은 없다. 댓글·공유 강요 문구는 차단.
 - 투표 선택지(`poll`)도 같은 정책 검사(집단 비하·출처 없는 숫자 등)를 받는다. 한쪽을 조롱하거나 유도하는 선택지는 쓰지 않는다.
 - 투표 결과로 후속 글·답글을 자동 게시하지 않는다. 결과는 `insights` 실행 때 암호화 DB에만 저장하고, 마감 뒤 한 번 더 받아 확정(`final=1`)한다.
-- 시드 추가: `config/topic_bank.yaml`에 항목 추가 (숫자 없이, `poll` 선택지 2~4개·각 25자 이하). 카테고리 추가: `config/categories.yaml`.
+- 시드 추가: `config/topic_bank.yaml`에 항목 추가 (숫자 없이, `poll` 선택지 2~4개·각 UTF-8 25바이트 이하 = 한글 약 8자, 공백 1바이트). 카테고리 추가: `config/categories.yaml`.
 
 ## 10. 테스트 (2026-12-01, Windows 11 · Ubuntu CI · Python 3.12)
 
@@ -355,3 +355,16 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 - 검증: `pytest` **145 passed** (트렌드 테스트 10개 추가, 테스트는 가짜 RSS·가짜 Gemini만 사용).
 - **BLOCKED (사람 작업)**: `GEMINI_API_KEY`가 GitHub Secrets·로컬 `.env` 모두 없음 → 트렌드에서 새 주제를 만드는 부분은 키를 넣어야 동작. Google AI Studio(aistudio.google.com)에서 무료 키 발급 → 저장소 Settings → Secrets → `GEMINI_API_KEY`. 결제 수단 연결 없는 무료 등급으로 둔다 (원칙 ① 무료 한도).
 - 12-04 추가: `GEMINI_API_KEY`를 GitHub Secret에 등록 (기존 무료 키 재사용, 값 비출력). 로컬 실호출 확인 — 실제 뉴스(빈부격차 갈등 신호 11건) → Gemini 트렌드 주제 4개 → "노력으로 메울 수 없는 출발선의 차이, 어디까지 공정하다고 봐야 할까요?" 선택 → Gemini 본문 → 투표일(토론 점수 0.97, TEXT+투표) → 품질·정책 PASS. Gemini 본문이 "~습니다"체라 작성 프롬프트에 기존 시드와 같은 "~다"체 규칙 추가. Actions에서의 첫 실행은 12-05 07:00 (NOT_TESTED).
+
+### 2026-12-07 — 투표 선택지 길이 오류로 게시 실패 (12-05·12-07) 와 수정
+- 증상: `daily` 실행 2건(12-05 run 47520296184, 12-07 run 47707561165)이 `TEXT 컨테이너 생성 실패 (400) Poll Option Has Invalid Length`로 FAILED. 두 날 모두 그날 글이 올라가지 않음.
+- 원인: Threads 문서의 "선택지 1~25자"는 **UTF-8 바이트** 기준인데 IssueFlow는 파이썬 글자 수로 검사했다. Gemini 선택지 "성실함이 여전히 가장 중요하다"는 16자지만 44바이트라 검사를 통과하고 API에서 거부됐다. 시드 24개 중 12개도 같은 이유로 실제로는 거부될 선택지였다.
+- 확인: 실제 API에 **컨테이너만 생성(게시하지 않음)** 해 경계를 실측 — 영문 25자·한글 8자+영문 1자(25바이트) 통과, 26바이트·한글 9자(27바이트) 거부. **PASS**
+- 수정
+  - `app/content/poll.py` 길이 = UTF-8 바이트, 설정 `poll.option_max_bytes: 25` (기존 `option_max_chars` 대체). Gemini 프롬프트에 "한글 8자 이내" 명시. 넘는 선택지는 버리고 투표 없이 게시.
+  - 시드 12개 선택지를 25바이트 이내로 수정.
+  - 같은 날 이어서 처리할 때 예전 규칙으로 저장된 선택지는 버리고 진행 (검수 보류로 멈추지 않게).
+  - 안전망: 투표를 붙인 컨테이너가 400 검증 오류면 투표를 떼고 **한 번만** 다시 생성 (400은 컨테이너가 안 만들어진 것이 확실해 중복 게시 위험 없음. 타임아웃 규칙과 별개). `publish_attempts`에 `poll_rejected` 기록.
+  - 모의 Threads 서버도 실제와 같이 25바이트 초과 선택지를 400으로 거부.
+- 검증: `pytest` **150 passed** (실패 선택지 재현·바이트 경계·API 거부 시 투표 없이 게시·실패한 날 이어서 게시 테스트 추가).
+- 12-07 콘텐츠 10은 다음 예약 실행(12:40 KST 전후)에서 투표 없이 게시될 예정 — 실제 결과는 실행 후 확인 필요 (**NOT_TESTED**).

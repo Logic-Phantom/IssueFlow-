@@ -86,6 +86,13 @@ class FakeThreads:
                     return httpx.Response(400, json={"error": {"message": "children not ready", "code": 100}})
             if body.get("is_carousel_item") == "true" and "is_made_with_ai" in body:
                 return httpx.Response(400, json={"error": {"message": "is_made_with_ai not allowed on carousel item", "code": 100}})
+            if body.get("poll_attachment"):  # 실제 API와 같게: 선택지는 UTF-8 1~25바이트 (2026-12-07 실측)
+                opts = json.loads(body["poll_attachment"]).values()
+                if any(not 1 <= len(str(o).encode("utf-8")) <= 25 for o in opts):
+                    return httpx.Response(400, json={"error": {
+                        "message": "Invalid parameter", "code": 100, "type": "OAuthException", "error_subcode": 4279063,
+                        "is_transient": False, "error_user_title": "Poll Option Has Invalid Length",
+                        "error_user_msg": "Options for poll attachments must have between 1 and 25 characters, inclusive."}})
             cid = self._id()
             self.containers[cid] = {"status": "FINISHED", "params": body}
             return httpx.Response(200, json={"id": cid})

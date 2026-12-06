@@ -12,6 +12,7 @@ from typing import Any
 
 from app.ai.gemini import GeminiClient
 from app.config import Settings, env
+from app.content import poll as pollmod
 from app.content.composer import write_content
 from app.database.db import Database
 from app.design.renderer import RenderError, render_package, render_slides
@@ -82,7 +83,7 @@ def load_package(db: Database, content_id: int) -> ContentPackage:
 def update_package(db: Database, pkg: ContentPackage) -> None:
     db.update("content_posts", {"id": pkg.content_id}, {
         "format": pkg.format.value, "layout": pkg.layout, "palette": pkg.palette, "text": pkg.text,
-        "slides_json": json.dumps([s.model_dump() for s in pkg.slides], ensure_ascii=False), "updated_at": iso()})
+        "draft_json": pkg.draft.model_dump_json(), "slides_json": json.dumps([s.model_dump() for s in pkg.slides], ensure_ascii=False), "updated_at": iso()})
 
 
 # ---------------------------------------------------------------- 단계
@@ -223,6 +224,11 @@ def run_today(settings: Settings, db: Database, *, live: bool, gemini: GeminiCli
         cid = existing["id"]
         pkg = load_package(db, cid)
         summary.add(f"2~4. 오늘 콘텐츠 {cid} 이어서 처리 ({pkg.format.value}, {pkg.draft.title})")
+        if pkg.draft.poll and pollmod.problems(settings, pkg.draft.poll):
+            # 규칙이 바뀌기 전에 저장된 선택지(2026-12-07: 글자 수 → UTF-8 바이트)는 버리고 투표 없이 게시한다
+            summary.add(f"저장된 투표 선택지가 규칙 위반 → 투표 없이 진행 ({'; '.join(pollmod.problems(settings, pkg.draft.poll))})")
+            pkg.draft.poll = []
+            update_package(db, pkg)
         if live and pkg.format != PostFormat.TEXT and not media_ok:
             pkg.format, pkg.slides, pkg.layout = PostFormat.TEXT, [], ""
             update_package(db, pkg)

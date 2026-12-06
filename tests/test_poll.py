@@ -97,6 +97,39 @@ def test_gemini_poll_cleaned(settings):
     assert pollmod.clean(settings, "그렇다") == []
 
 
+def test_option_length_is_utf8_bytes(settings):
+    """2026-12-07 실측: Threads는 선택지를 UTF-8 바이트로 센다 (한글 1자=3바이트, 25바이트까지)."""
+    assert not pollmod.problems(settings, ["a" * 25, "예"])
+    assert not pollmod.problems(settings, ["가나다라마바사아a", "예"])       # 25바이트
+    assert pollmod.problems(settings, ["가나다라마바사아 a", "예"])          # 26바이트
+    assert pollmod.problems(settings, ["가나다라마바사아자", "예"])          # 9자 27바이트
+
+
+@pytest.mark.parametrize("options", [
+    ["노동의 성실함을 지킨다", "자산 증식의 속도를 쫓는다"],               # 2026-12-05 실게시 거부
+    ["성실함이 여전히 가장 중요하다", "구조적 격차가 더 큰 원인이다"],       # 2026-12-07 실게시 거부
+])
+def test_rejected_gemini_options_are_dropped(settings, options):
+    """글자 수로는 25자 이하라 통과했던 선택지: 이제 버리고 투표 없이 게시한다."""
+    assert pollmod.problems(settings, options)
+    assert pollmod.clean(settings, options) == []
+
+
+def test_poll_rejected_by_api_posts_without_poll(settings, db, fake, public_host, live):
+    """검사를 빠져나간 선택지를 API가 거부해도(규칙 변경 등) 그날 글은 투표 없이 게시된다. 재시도는 한 번뿐."""
+    cid, pkg = _make(settings, db, PostFormat.TEXT)
+    settings.raw["poll"]["option_max_bytes"] = 100  # 로컬 검사가 놓친 상황을 흉내
+    db.update("content_posts", {"id": cid}, {"draft_json": json.dumps(
+        {**json.loads(db.one("SELECT draft_json FROM content_posts WHERE id = ?", (cid,))["draft_json"]),
+         "poll": ["노동의 성실함을 지킨다", "자산 증식의 속도를 쫓는다"]}, ensure_ascii=False)})
+    res = PublishService(settings, db, fake.client(), public_host, sleep=lambda s: None).publish(cid, live=True)
+    assert res.status == "PUBLISHED"
+    created = _created(fake)
+    assert len(created) == 2 and "poll_attachment" in created[0] and "poll_attachment" not in created[1]
+    assert json.loads(db.one("SELECT draft_json FROM content_posts WHERE id = ?", (cid,))["draft_json"])["poll"] == []
+    assert db.one("SELECT 1 FROM publish_attempts WHERE status = 'poll_rejected'")
+
+
 def test_poll_results_saved_internally_only(settings, db, fake, public_host, live, monkeypatch):
     """결과는 암호화 DB(poll_results)에만. 후속 글·답글을 게시하지 않는다. 마감 뒤에는 더 조회하지 않는다."""
     cid, pkg = _make(settings, db, PostFormat.TEXT)
@@ -207,3 +240,18 @@ def test_card_day_switched_to_text_gets_no_poll(settings, db, fake, public_host,
     step_check(settings, db, pkg)
     PublishService(settings, db, fake.client(), public_host, sleep=lambda s: None).publish(cid, live=True)
     assert "poll_attachment" not in _created(fake)[0]
+
+
+def test_resume_failed_day_with_old_rule_options(settings, db, fake, public_host, live, monkeypatch):
+    """2026-12-07 재현: 예전 규칙(글자 수)으로 저장된 선택지 때문에 FAILED → 다음 실행이 투표 없이 게시한다 (검수 보류로 멈추지 않음)."""
+    from app.pipeline.daily import run_today
+    from app.utils.timeutil import today_kst
+
+    monkeypatch.setenv("ISSUEFLOW_NOW", now().replace(hour=12, minute=40).isoformat())
+    cid, _ = step_generate(settings, db, today_kst(), None, True, offline_research=True, force_format=PostFormat.TEXT)
+    draft = json.loads(db.one("SELECT draft_json FROM content_posts WHERE id = ?", (cid,))["draft_json"])
+    draft["poll"] = ["성실함이 여전히 가장 중요하다", "구조적 격차가 더 큰 원인이다"]
+    db.update("content_posts", {"id": cid}, {"draft_json": json.dumps(draft, ensure_ascii=False), "status": "FAILED"})
+    s = run_today(settings, db, live=True, client=fake.client(), host=public_host, offline_research=True, sleep=lambda s: None)
+    assert s.status == "PUBLISHED", s.steps
+    assert all("poll_attachment" not in b for b in _created(fake)) and len(_created(fake)) == 1

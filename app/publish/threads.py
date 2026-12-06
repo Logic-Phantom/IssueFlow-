@@ -7,7 +7,7 @@
 - 상태: GET /{container-id}?fields=status,error_message → IN_PROGRESS|FINISHED|PUBLISHED|ERROR|EXPIRED(24h)
 - 한도: GET /{user-id}/threads_publishing_limit?fields=quota_usage,config (24시간 250개, 캐러셀=1개)
 - 조회: GET /{user-id}/threads?fields=id,text,timestamp,permalink,media_type
-- 투표 (2026-12-04 확인): 컨테이너 poll_attachment={"option_a".."option_d"} (TEXT 전용, 2~4개, 1~25자)
+- 투표 (2026-12-04 확인): 컨테이너 poll_attachment={"option_a".."option_d"} (TEXT 전용, 2~4개, 각 1~25 UTF-8 바이트)
             GET /{media-id}?fields=poll_attachment{option_a,...,option_a_votes_percentage,...,total_votes,expiration_timestamp}
 - 인사이트: GET /{media-id}/insights?metric=views,likes,replies,reposts,quotes,shares
             GET /{user-id}/threads_insights?metric=views,likes,replies,reposts,quotes,clicks,followers_count

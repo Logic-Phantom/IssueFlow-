@@ -3,6 +3,8 @@
 공식 문서(2026-12-04 확인, developers.facebook.com/docs/threads/create-posts/polls):
 - POST /{user-id}/threads 에 poll_attachment = {"option_a": "...", "option_b": "...", "option_c"?: "...", "option_d"?: "..."}
 - 텍스트 전용 게시물에만 붙일 수 있다. 선택지 2~4개, 각 1~25자.
+- 주의: "25자"는 UTF-8 **바이트** 기준이다 (2026-12-07 실측: 한글 8자+영문 1자=25바이트 통과, 26바이트부터
+  400 'Poll Option Has Invalid Length'). 한글 1자=3바이트라 한글만 쓰면 8자가 한도다.
 - 결과: GET /{media-id}?fields=poll_attachment{option_a..d, option_a..d_votes_percentage, total_votes, expiration_timestamp}
 
 결과는 IssueFlow가 따로 게시하지 않는다. 누가 결과를 보는지는 Threads 앱이 정한다.
@@ -22,7 +24,12 @@ KEYS = ["option_a", "option_b", "option_c", "option_d"]
 
 def limits(settings: Settings) -> tuple[int, int, int]:
     return (int(settings.get("poll.min_options", 2)), int(settings.get("poll.max_options", 4)),
-            int(settings.get("poll.option_max_chars", 25)))
+            int(settings.get("poll.option_max_bytes", 25)))
+
+
+def option_size(option: str) -> int:
+    """Threads가 세는 선택지 길이 = UTF-8 바이트 수."""
+    return len(option.encode("utf-8"))
 
 
 def problems(settings: Settings, options: list[str]) -> list[str]:
@@ -34,8 +41,8 @@ def problems(settings: Settings, options: list[str]) -> list[str]:
     for i, o in enumerate(options, 1):
         if not o.strip():
             out.append(f"{i}번 빈 선택지")
-        elif len(o) > cmax:
-            out.append(f"{i}번 {len(o)}자 (최대 {cmax})")
+        elif option_size(o) > cmax:
+            out.append(f"{i}번 '{o}' {option_size(o)}바이트 (최대 {cmax}바이트, 한글 1자=3바이트)")
     if len({o.strip() for o in options}) != len(options):
         out.append("중복 선택지")
     return out
