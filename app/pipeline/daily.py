@@ -186,6 +186,18 @@ def make_client(settings: Settings, db: Database, tm: TokenManager | None = None
                          timeout=float(settings.get("threads.timeout", 120)))
 
 
+def _quality_only_hold(db: Database, content_id: int) -> bool:
+    """마지막 검수에서 정책은 통과하고 품질만 떨어졌는가 (정책 위반 보류는 사람이 본다)."""
+    q = db.one("SELECT passed FROM quality_reports WHERE content_id = ? ORDER BY id DESC LIMIT 1", (content_id,))
+    p = db.one("SELECT passed FROM policy_reports WHERE content_id = ? ORDER BY id DESC LIMIT 1", (content_id,))
+    return bool(q and p and not q["passed"] and p["passed"])
+
+
+def _regenerations_today(db: Database, run_date: str) -> int:
+    n = db.one("SELECT COUNT(*) AS n FROM content_posts WHERE run_date = ?", (run_date,))
+    return max(0, int(n["n"] if n else 0) - 1)
+
+
 # ---------------------------------------------------------------- 오늘 실행
 def run_today(settings: Settings, db: Database, *, live: bool, gemini: GeminiClient | None = None,
               client: ThreadsClient | None = None, host: MediaHost | None = None, ecos: EcosClient | None = None,
@@ -211,9 +223,15 @@ def run_today(settings: Settings, db: Database, *, live: bool, gemini: GeminiCli
 
     existing = db.one("SELECT * FROM content_posts WHERE run_date = ? ORDER BY id DESC LIMIT 1", (run_date,))
     if existing and existing["status"] == S.REVIEW_REQUIRED.value:
-        summary.content_id, summary.status, summary.exit_code = existing["id"], S.REVIEW_REQUIRED.value, 3
-        summary.add(f"오늘 콘텐츠 {existing['id']}이 검수 보류 상태 → 사람 확인 필요 (재생성하지 않음)")
-        return _finish(db, summary)
+        if _quality_only_hold(db, existing["id"]) and _regenerations_today(db, run_date) < int(settings.get("quality.regenerate_per_day", 1)):
+            # 정책은 통과하고 품질 검사(제목-본문 일치 등)만 떨어진 보류는 새로 만든다.
+            # 2026-12-13: 03:53 실행의 보류 하나 때문에 07:02·11:17 실행까지 종료 코드 3으로 멈추고 그날 게시가 빠졌다.
+            summary.add(f"오늘 콘텐츠 {existing['id']}이 품질 사유로만 보류 → 새 콘텐츠로 다시 만듦")
+            existing = None
+        else:
+            summary.content_id, summary.status, summary.exit_code = existing["id"], S.REVIEW_REQUIRED.value, 3
+            summary.add(f"오늘 콘텐츠 {existing['id']}이 검수 보류 상태 → 사람 확인 필요 (재생성하지 않음)")
+            return _finish(db, summary)
 
     if existing and existing["status"] in (S.PUBLISHED.value,) and not live:
         summary.content_id, summary.status = existing["id"], "SKIPPED"

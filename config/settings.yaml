@@ -172,6 +172,8 @@ research:
 quality:
   title_max_chars: 40
   title_body_min_overlap: 0.15  # 제목 문자 2-gram 중 본문에 나오는 비율 (완전히 다른 제목 차단)
+  rewrite_attempts: 2           # Gemini 초안이 품질 검사(정책은 통과)에서 떨어지면 사유를 알려주고 다시 쓰는 횟수
+  regenerate_per_day: 1         # 품질 사유로만 보류된 날, 다음 실행에서 새 콘텐츠를 만드는 최대 횟수 (정책 위반 보류는 사람 확인)
   slide_body_max_chars: 120
   carousel_min: 4
   carousel_max: 7

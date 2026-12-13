@@ -90,13 +90,16 @@ def offline_draft(settings: Settings, cand: TopicCandidate, facts: list[Fact]) -
     )
 
 
-def gemini_draft(settings: Settings, gemini: GeminiClient, cand: TopicCandidate, structure: str, facts: list[Fact]) -> Draft:
+def gemini_draft(settings: Settings, gemini: GeminiClient, cand: TopicCandidate, structure: str, facts: list[Fact],
+                 feedback: str = "") -> Draft:
     conf = settings.get("structures", {}).get(structure, {})
     facts_txt = "\n".join(f"- {f.claim} (출처: {f.source}, 기준: {f.data_period})" for f in facts) or "- 없음 (숫자를 쓰지 말 것)"
     prompt = settings.prompts["write_post"].format(
         title=cand.title, category_name=settings.category(cand.category).get("name", cand.category),
         angle=cand.angle or cand.topic, structure_name=conf.get("name", structure),
         structure_hint=STRUCTURE_HINTS.get(structure, ""), facts=facts_txt)
+    if feedback:
+        prompt += "\n" + feedback
     data = gemini.generate_json(prompt)
     if not isinstance(data, dict):
         raise WriterError("Gemini 응답이 객체가 아닙니다")
@@ -266,12 +269,60 @@ def write_content(settings: Settings, db: Database, cand: TopicCandidate, facts:
 
     if not poll_day:
         draft.poll = []  # 투표일이 아니면 선택지를 남기지 않는다 (나중에 TEXT로 바뀌어도 투표가 붙지 않게)
-    if pollmod.applies(settings, fmt.value, draft.poll):
-        notes.append(f"투표 첨부: {' / '.join(draft.poll)}")
     limit = int(settings.get("threads.text_internal_limit", 450))
-    return ContentPackage(
-        run_date=run_date, category=cand.category, topic=cand.topic, structure=structure, format=fmt, draft=draft,
-        text=compose_text(draft, structure, limit), slides=build_slides(draft, structure, fmt),
-        topic_tag=topic_tag_for(settings, cand.category), made_with_ai=made_with_ai_flag(settings, writer),
-        writer=writer, notes=notes,
-    )
+
+    def package(d: Draft, w: str) -> ContentPackage:
+        return ContentPackage(
+            run_date=run_date, category=cand.category, topic=cand.topic, structure=structure, format=fmt, draft=d,
+            text=compose_text(d, structure, limit), slides=build_slides(d, structure, fmt),
+            topic_tag=topic_tag_for(settings, cand.category), made_with_ai=made_with_ai_flag(settings, w),
+            writer=w, notes=notes,
+        )
+
+    pkg = package(draft, writer)
+    if writer == "gemini":
+        pkg = _rewrite_until_quality(settings, gemini, cand, structure, facts, pkg, package, poll_day)
+    if pollmod.applies(settings, fmt.value, pkg.draft.poll):
+        pkg.notes.append(f"투표 첨부: {' / '.join(pkg.draft.poll)}")
+    return pkg
+
+
+def _failed_quality(settings: Settings, pkg: ContentPackage) -> list[str]:
+    """정책은 통과했는데 품질 검사(block)만 실패한 항목. 정책 위반은 다시 쓰지 않고 사람 검수로 넘긴다."""
+    from app.quality.policy import check_policy
+    from app.quality.quality import check_quality
+
+    qr = check_quality(settings, pkg)
+    if qr.passed or not check_policy(settings, pkg).passed:
+        return []
+    return [f"{c.name}: {c.detail}" for c in qr.checks if not c.passed and c.severity == "block"]
+
+
+def _rewrite_until_quality(settings: Settings, gemini: GeminiClient | None, cand: TopicCandidate, structure: str,
+                           facts: list[Fact], pkg: ContentPackage, package, poll_day: bool) -> ContentPackage:
+    """Gemini 초안이 품질 검사에서 떨어지면 실패 사유를 알려주고 다시 쓰게 한다 (검사 기준은 그대로).
+
+    2026-12-13: 비유형 제목("다 같이 달리고 있는데, 왜 나만 제자리일까")이 본문과 2-gram 0.06만 겹쳐
+    REVIEW_REQUIRED → 같은 날 실행 3번이 모두 종료 코드 3으로 실패하고 게시가 빠졌다.
+    """
+    attempts = int(settings.get("quality.rewrite_attempts", 2))
+    for i in range(attempts):
+        bad = _failed_quality(settings, pkg)
+        if not bad or gemini is None or not gemini.available:
+            return pkg
+        hints = [f"- {b}" for b in bad]
+        if any(b.startswith("제목-본문 일치") for b in bad):
+            hints.append("- 제목의 핵심 단어(명사)를 hook·problem·claim·core 중 두 곳 이상에 같은 표기로 다시 쓴다. 비유만으로 된 제목 금지.")
+        feedback = "[이전 초안이 품질 검사에서 떨어졌다. 아래를 고쳐 처음부터 다시 쓴다]\n" + "\n".join(hints)
+        try:
+            d = gemini_draft(settings, gemini, cand, structure, facts, feedback=feedback)
+        except (GeminiError, QuotaExceeded, WriterError) as exc:
+            pkg.notes.append(f"품질 재작성 실패 → 원래 초안 유지: {exc}")
+            return pkg
+        if not poll_day:
+            d.poll = []
+        log.info("품질 검사 실패 → Gemini 재작성 %d회: %s", i + 1, "; ".join(bad))
+        new = package(d, "gemini")
+        new.notes = pkg.notes + [f"품질 재작성 {i + 1}회: {'; '.join(bad)}"]
+        pkg = new
+    return pkg
