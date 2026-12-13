@@ -379,3 +379,4 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
   - `app/content/composer.py`: Gemini 초안이 **품질만** 떨어지면(정책은 통과) 실패 항목과 고칠 방향을 프롬프트에 붙여 같은 실행 안에서 다시 쓴다. 설정 `quality.rewrite_attempts: 2`. Gemini 실패·한도 초과면 원래 초안을 그대로 두고 검수 보류로 간다.
   - `app/pipeline/daily.py`: 오늘 콘텐츠가 **품질 사유로만** 보류돼 있으면 다음 실행에서 새 콘텐츠를 만든다. 설정 `quality.regenerate_per_day: 1`. 한도를 넘거나 정책 위반 보류면 지금처럼 종료 코드 3으로 사람 확인.
 - 검증: `tests/test_rewrite.py` 5개 추가 — 품질 실패 → 피드백 담아 재작성 후 통과 / 재작성 횟수 한도 / 정책 위반은 재작성 안 함 / 품질 보류는 다음 실행에서 재생성(하루 1회) / 정책 보류는 계속 사람 확인. 로컬(macOS, Python 3.11) `pytest` 134 passed, 21 failed는 모두 한글 폰트 미설치(`FontMissing`)로 이번 수정과 무관 (CI는 `fonts-nanum` 설치).
+- 12-13 수동 실행(run 49063612938, `e5368a7`): "오늘 콘텐츠 16이 품질 사유로만 보류 → 새 콘텐츠로 다시 만듦" → 새 주제 "거주지가 곧 삶의 격차가 되는 이유"(CAROUSEL) 품질·정책 PASS → media `18021631598967612` ([게시물](https://www.threads.com/@issue.plow/post/Dg39P5UDhaA)) **PASS**
