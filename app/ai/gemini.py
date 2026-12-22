@@ -33,7 +33,7 @@ class GeminiClient:
         self.s = settings
         self.ledger = UsageLedger(db)
         self.http = http or httpx.Client(timeout=float(settings.get("gemini.timeout", 60)))
-        self.model = str(settings.get("gemini.model", "gemini-2.5-flash"))
+        self.model = str(settings.get("gemini.model", "gemini-3.8-flash"))
         self.run_calls = 0
 
     @property
@@ -53,9 +53,10 @@ class GeminiClient:
             self.run_calls,
             int(self.s.get("gemini.max_calls_per_run", 3)),
         )
-        body: dict[str, Any] = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.9}}
+        # temperature·top_p·top_k는 보내지 않는다: Gemini 3.x에서 폐지됐고 이후 모델은 400을 줄 수 있다 (공식 문서, 2026-12-22 확인)
+        body: dict[str, Any] = {"contents": [{"parts": [{"text": prompt}]}]}
         if json_mode:
-            body["generationConfig"]["responseMimeType"] = "application/json"
+            body["generationConfig"] = {"responseMimeType": "application/json"}
         last: Exception | None = None
         for attempt in range(2):
             self.run_calls += 1
@@ -76,11 +77,28 @@ class GeminiClient:
             if r.status_code != 200:
                 raise GeminiError(f"Gemini 오류 {r.status_code}: {mask(r.text[:300])}")
             data = r.json()
-            try:
-                return data["candidates"][0]["content"]["parts"][0]["text"]
-            except (KeyError, IndexError) as exc:
-                raise GeminiError(f"Gemini 응답 형식 오류: {mask(json.dumps(data)[:300])}") from exc
+            self._log_model(data.get("modelVersion"))
+            text = response_text(data)
+            if not text:
+                raise GeminiError(f"Gemini 응답 형식 오류: {mask(json.dumps(data)[:300])}")
+            return text
         raise GeminiError(f"Gemini 호출 실패: {mask(str(last))}")
+
+    def _log_model(self, version: str | None) -> None:
+        """실제로 응답한 모델을 남긴다. 지원이 끝난 모델은 오류 없이 다른 모델로 넘어가기 때문이다."""
+        if version and not version.startswith(self.model):
+            log.warning("Gemini 모델이 설정과 다름: 설정 %s, 응답 %s", self.model, version)
+        else:
+            log.info("Gemini 응답 모델: %s", version or "알 수 없음")
+
+
+def response_text(data: dict[str, Any]) -> str:
+    """답변 글만 모은다. parts에는 생각(thought) 조각이 먼저 오거나 답변이 여러 조각으로 나뉠 수 있다."""
+    try:
+        parts = data["candidates"][0]["content"]["parts"]
+    except (KeyError, IndexError):
+        return ""
+    return "".join(p.get("text", "") for p in parts if not p.get("thought"))
 
 
 def parse_json(text: str) -> Any:
