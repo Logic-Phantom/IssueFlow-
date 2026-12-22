@@ -380,3 +380,13 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
   - `app/pipeline/daily.py`: 오늘 콘텐츠가 **품질 사유로만** 보류돼 있으면 다음 실행에서 새 콘텐츠를 만든다. 설정 `quality.regenerate_per_day: 1`. 한도를 넘거나 정책 위반 보류면 지금처럼 종료 코드 3으로 사람 확인.
 - 검증: `tests/test_rewrite.py` 5개 추가 — 품질 실패 → 피드백 담아 재작성 후 통과 / 재작성 횟수 한도 / 정책 위반은 재작성 안 함 / 품질 보류는 다음 실행에서 재생성(하루 1회) / 정책 보류는 계속 사람 확인. 로컬(macOS, Python 3.11) `pytest` 134 passed, 21 failed는 모두 한글 폰트 미설치(`FontMissing`)로 이번 수정과 무관 (CI는 `fonts-nanum` 설치).
 - 12-13 수동 실행(run 49063612938, `e5368a7`): "오늘 콘텐츠 16이 품질 사유로만 보류 → 새 콘텐츠로 다시 만듦" → 새 주제 "거주지가 곧 삶의 격차가 되는 이유"(CAROUSEL) 품질·정책 PASS → media `18021631598967612` ([게시물](https://www.threads.com/@issue.plow/post/Dg39P5UDhaA)) **PASS**
+
+### 2026-12-22 — Gemini 모델 교체 (`gemini-2.5-flash` → `gemini-3.8-flash`)
+- 이유: `gemini-2.5-flash`는 2026-12-01부터 오류 없이 `gemini-3.5-flash-lite`로 넘어간다. 품질이 바뀌어도 알 수 없었다. `gemini-3.8-flash`는 무료 등급에서 입출력이 무료인 안정판이다. 근거: [모델 지원 종료](https://ai.google.dev/gemini-api/docs/deprecations)·[가격](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash)·[3.8 변경점](https://ai.google.dev/gemini-api/docs/whats-new-gemini-3.8) (2026-12-22 확인)
+- 수정: `config/settings.yaml`(모델, 응답 대기 60 → 120초), `app/ai/gemini.py`
+  - 폐지된 `temperature`를 보내지 않는다.
+  - 응답의 생각(thought) 조각은 버리고, 나뉜 답변은 이어 붙인다. 답변이 비면 오류로 보고 오프라인 작성기로 넘어간다.
+  - 응답의 `modelVersion`을 로그에 남기고, 설정과 다르면 경고한다.
+- 한도: 공식 문서에 새 모델의 하루 무료 호출 수가 숫자로 나와 있지 않다. `max_calls_per_day: 15`는 그대로 두었고, 429를 받으면 지금처럼 그날은 오프라인으로 계속한다.
+- 검증: `python -m pytest -q` **157 passed** (2개 추가, 가짜 응답). 실제 Gemini 호출은 **NOT_TESTED** (로컬 `.env`에 키 없음).
+- 직접 할 일: [AI Studio 한도 화면](https://aistudio.google.com/rate-limit)에서 `gemini-3.8-flash`의 하루 한도가 15회보다 큰지 확인. 병합 뒤 첫 `daily` 로그에서 `Gemini 응답 모델`을 확인.

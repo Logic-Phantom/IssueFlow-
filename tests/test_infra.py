@@ -152,6 +152,34 @@ def test_gemini_daily_and_run_limits(settings, db, monkeypatch):
         g2.generate("over day limit")
 
 
+def test_gemini_request_and_parts_for_3x(settings, db, monkeypatch, caplog):
+    """3.x 형식: 폐지된 temperature를 보내지 않고, 생각 조각은 버리고, 나뉜 답변은 이어 붙이고, 모델이 바뀌면 경고한다."""
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaFAKEKEY1234567890")
+    bodies = []
+
+    def handler(req):
+        bodies.append(json.loads(req.content))
+        return httpx.Response(200, json={"modelVersion": "gemini-other-lite", "candidates": [{"content": {"parts": [
+            {"text": "생각 중", "thought": True}, {"text": "{\"a\":"}, {"text": " 1}", "thoughtSignature": "sig"}]}}]})
+
+    g = GeminiClient(settings, db, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr("app.ai.gemini.log.propagate", True)
+    with caplog.at_level("INFO"):
+        assert g.generate_json("x") == {"a": 1}
+    assert bodies[0]["generationConfig"] == {"responseMimeType": "application/json"}
+    assert "gemini-other-lite" in caplog.text
+
+
+def test_gemini_empty_answer_is_error(settings, db, monkeypatch):
+    from app.ai.gemini import GeminiError
+
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaFAKEKEY1234567890")
+    only_thought = lambda req: httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "생각", "thought": True}]}}]})
+    g = GeminiClient(settings, db, http=httpx.Client(transport=httpx.MockTransport(only_thought)))
+    with pytest.raises(GeminiError):
+        g.generate("x")
+
+
 def test_gemini_writer_output_validated(settings, db, monkeypatch):
     """Gemini 초안도 같은 품질·정책 검사를 거치고, 숫자를 지어내면 검수 보류."""
     monkeypatch.setenv("GEMINI_API_KEY", "AIzaFAKEKEY1234567890")
