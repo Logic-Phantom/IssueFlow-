@@ -390,3 +390,14 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 - 한도: 공식 문서에 새 모델의 하루 무료 호출 수가 숫자로 나와 있지 않다. `max_calls_per_day: 15`는 그대로 두었고, 429를 받으면 지금처럼 그날은 오프라인으로 계속한다.
 - 검증: `python -m pytest -q` **157 passed** (2개 추가, 가짜 응답). 실제 Gemini 호출은 **NOT_TESTED** (로컬 `.env`에 키 없음).
 - 직접 할 일: [AI Studio 한도 화면](https://aistudio.google.com/rate-limit)에서 `gemini-3.8-flash`의 하루 한도가 15회보다 큰지 확인. 병합 뒤 첫 `daily` 로그에서 `Gemini 응답 모델`을 확인.
+
+### 2026-12-23 — Gemini 무료 모델 차례로 부르기
+- 이유: `gemini-3.8-flash`가 한도 초과나 오류면 바로 오프라인 작성기로 넘어갔다. 무료 모델이 더 있으므로 먼저 써 본다.
+- 순서: `gemini-3.8-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`(2027-05-07 종료 예정) → 오프라인 작성기. 세 모델 모두 무료 등급에서 입출력이 무료다. 근거: [가격](https://aistudio.google.com/docs/pricing)·[지원 종료](https://aistudio.google.com/docs/deprecations)·[한도](https://aistudio.google.com/docs/rate-limits)·[결제](https://aistudio.google.com/docs/billing) (2026-12-23 확인)
+- 수정: `config/settings.yaml`의 `gemini.fallback_models`, `app/ai/gemini.py`
+  - 429를 받은 모델만 그날 막는다. 모두 막히면 그날은 Gemini를 부르지 않는다.
+  - 대체 모델 호출도 `max_calls_per_run`·`max_calls_per_day`에 함께 센다. 상한은 올리지 않았다.
+  - `model_requested`·`model_actual`·`fallback_used`·`status`를 로그에 남긴다. 프롬프트와 키는 남기지 않는다.
+- 키는 **결제를 연결하지 않은 무료 전용 Google Cloud 프로젝트**에서 만든다. 한도와 등급은 키가 아니라 프로젝트 단위이고, 결제를 연결하면 무료 등급에서 유료 등급으로 바뀐다. 코드는 결제 여부를 알 수 없다. `gemini-3.8-flash`의 유료 단가는 2027-01-01부터 두 배다(무료 등급에는 해당 없음).
+- 바뀐 테스트: "429면 다른 모델을 부르지 않음"을 "설정에 적은 무료 모델만 한 번씩 부름"으로 바꿨다.
+- 검증: `python -m pytest -q` **160 passed** (3개 추가, 가짜 응답). 실제 Gemini 호출은 **NOT_TESTED** (로컬에 키 없음).

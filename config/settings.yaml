@@ -16,7 +16,9 @@ cost:
 
 gemini:
   enabled: true                 # GEMINI_API_KEY가 없으면 자동으로 오프라인 작성기로 동작
-  model: gemini-3.8-flash       # 무료 티어 모델 (2026-12-22 공식 가격표 확인). 유료 모델 대체(fallback) 없음
+  model: gemini-3.8-flash       # 무료 티어 모델 (2026-12-22 공식 가격표 확인)
+  # 한도 초과·오류 때 차례로 부를 모델. 공식 가격표에서 무료 등급을 확인한 것만 넣는다 (2026-12-23 확인). 3.1은 2027-05-07 종료
+  fallback_models: [gemini-3.5-flash-lite, gemini-3.1-flash-lite]
   max_calls_per_run: 3          # 주제 아이디어 1 + 작성 1 + 수정 1
   max_calls_per_day: 15         # 이전 모델(2.5-flash) 실측 RPD 20 기준. 새 모델 한도는 공식 문서에 숫자가 없어 AI Studio에서 확인
   timeout: 120                  # 3.8은 기본으로 생각(thinking) 단계를 거쳐 응답이 늦을 수 있다
