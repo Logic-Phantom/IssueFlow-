@@ -127,5 +127,6 @@ jobs:
           path: |
             output/**/*.jpg
             output/**/*.mp4
+            output/run-summary.json
           retention-days: 7
           if-no-files-found: ignore

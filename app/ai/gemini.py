@@ -17,6 +17,7 @@ import httpx
 from app.ai.usage import QuotaExceeded, UsageLedger
 from app.config import Settings
 from app.database.db import Database
+from app.run_summary import same_model
 from app.utils.logger import get_logger, mask
 
 log = get_logger("gemini")
@@ -116,7 +117,7 @@ class GeminiClient:
 
     def _log_model(self, model: str, version: str | None) -> None:
         """실제로 응답한 모델을 남긴다. 지원이 끝난 모델은 오류 없이 다른 모델로 넘어가기 때문이다."""
-        if version and not version.startswith(model):
+        if version and not same_model(model, version):
             log.warning("Gemini 모델이 설정과 다름: 설정 %s, 응답 %s", model, version)
         else:
             log.info("Gemini 응답 모델: %s", version or "알 수 없음")
