@@ -127,15 +127,36 @@ def test_gemini_quota_exceeded_stops(settings, db, monkeypatch):
     with pytest.raises(QuotaExceeded):
         g.generate("hi")
     assert UsageLedger(db).is_blocked("gemini") and not g.available
-    assert all(settings.get("gemini.model") in c for c in calls)  # 다른 모델 호출 없음
+    free = [settings.get("gemini.model"), *settings.get("gemini.fallback_models")]
+    assert [c.rsplit("/", 1)[-1].split(":")[0] for c in calls] == free  # 설정에 적은 무료 모델만 한 번씩
     with pytest.raises(QuotaExceeded):
         g.generate("again")
-    assert len(calls) == 1  # 차단 후에는 호출 자체를 하지 않음
+    assert len(calls) == len(free)  # 차단 후에는 호출 자체를 하지 않음
     # 파이프라인은 오프라인으로 계속 만든다
     from app.pipeline.daily import step_generate
 
     cid, pkg = step_generate(settings, db, "2026-11-30", g, True, offline_research=True)
     assert pkg.writer == "offline" and cid
+
+
+@pytest.mark.parametrize("status", [429, 400, 500])
+def test_gemini_falls_back_to_next_free_model(settings, db, monkeypatch, status):
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaFAKEKEY1234567890")
+    monkeypatch.setattr("app.ai.gemini.time.sleep", lambda s: None)
+    second = settings.get("gemini.fallback_models")[0]
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        if second not in req.url.path:
+            return httpx.Response(status, json={"error": {"message": "x"}})
+        return httpx.Response(200, json={"modelVersion": second, "candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+
+    g = GeminiClient(settings, db, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert g.generate("비밀 프롬프트") == "ok"
+    assert g.last == {"model_requested": settings.get("gemini.model"), "model_actual": second, "fallback_used": True, "status": "PASS"}
+    assert "generationConfig" not in json.loads(calls[-1].content)
+    assert g.available and UsageLedger(db).calls_today("gemini") == len(calls)  # 대체 호출도 하루 상한에 센다
 
 
 def test_gemini_daily_and_run_limits(settings, db, monkeypatch):
@@ -168,6 +189,7 @@ def test_gemini_request_and_parts_for_3x(settings, db, monkeypatch, caplog):
         assert g.generate_json("x") == {"a": 1}
     assert bodies[0]["generationConfig"] == {"responseMimeType": "application/json"}
     assert "gemini-other-lite" in caplog.text
+    assert g.last["model_actual"] == "gemini-other-lite" and g.last["fallback_used"] is False  # 조용한 교체와 폴백을 구분
 
 
 def test_gemini_empty_answer_is_error(settings, db, monkeypatch):
