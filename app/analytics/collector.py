@@ -84,6 +84,8 @@ def collect(settings: Settings, db: Database, client: ThreadsClient) -> dict[str
             if exc.kind == ErrorKind.AUTH:
                 break
             continue
+        if "PERMISSION" in (m.get("_errors") or {}).values():
+            result["errors"].append(f"{r['content_id']}: {ErrorKind.PERMISSION.value}")  # 지표별 권한 거부도 남긴다
         result["posts"] += 1
         status = {k: ("no_value" if m.get(k) is None else "ok") for k in MEDIA_METRICS} | {k: v for k, v in (m.get("_errors") or {}).items()}
         status["profile_views"] = "unsupported"
@@ -109,6 +111,8 @@ def collect(settings: Settings, db: Database, client: ThreadsClient) -> dict[str
                                                 "followers_count": u.get("followers_count"), "profile_views": None,
                                                 "status": json.dumps(status, ensure_ascii=False)})
             result["account"] = {k: u.get(k) for k in USER_METRICS}
+            if "PERMISSION" in (u.get("_errors") or {}).values():
+                result["errors"].append(f"account: {ErrorKind.PERMISSION.value}")
         except PublishError as exc:
             result["errors"].append(f"account: {exc.kind.value}")
     db.log("INFO", "analytics_sync", json.dumps({k: v for k, v in result.items() if k != "account"}, ensure_ascii=False))

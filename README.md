@@ -401,3 +401,12 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 - 키는 **결제를 연결하지 않은 무료 전용 Google Cloud 프로젝트**에서 만든다. 한도와 등급은 키가 아니라 프로젝트 단위이고, 결제를 연결하면 무료 등급에서 유료 등급으로 바뀐다. 코드는 결제 여부를 알 수 없다. `gemini-3.8-flash`의 유료 단가는 2027-01-01부터 두 배다(무료 등급에는 해당 없음).
 - 바뀐 테스트: "429면 다른 모델을 부르지 않음"을 "설정에 적은 무료 모델만 한 번씩 부름"으로 바꿨다.
 - 검증: `python -m pytest -q` **160 passed** (3개 추가, 가짜 응답). 실제 Gemini 호출은 **NOT_TESTED** (로컬에 키 없음).
+
+### 2026-12-23 — 공통 실행 요약 JSON
+- 이유: 자동화 네 곳(IssueFlow-, haru-discovery, FactBokAI, StrangeRecords)의 결과, 대체 모델 사용, 성과 수집 상태를 같은 형식으로 보기 위해서다.
+- 수정: `app/run_summary.py`(신규), `app/main.py`, `app/analytics/collector.py`, `daily.yml` 아티팩트 경로. 형식은 [docs/RUN_SUMMARY_SCHEMA.md](docs/RUN_SUMMARY_SCHEMA.md).
+  - `today`·`testpost`·`analytics sync`가 끝나면 `output/run-summary.json`과 로그 한 줄(`RUN_SUMMARY_JSON=`)을 남긴다. 종료 코드와 게시 동작은 그대로다.
+  - 게시 글, 지표 수치, 오류 문구, 토큰은 넣지 않는다. 형식에 어긋나면 파일을 만들지 않는다.
+  - 지표별 권한 거부(`PERMISSION`)도 수집 결과의 `errors`에 남긴다. 전에는 DB에만 있었다.
+  - 모델 비교를 고쳤다. `gemini-3.8-flash` 대신 `gemini-3.8-flash-lite`가 답해도 같은 모델로 보던 문제다.
+- 검증: `python -m pytest -q` **206 passed** (46개 추가). 실제 Actions 실행은 **NOT_TESTED**.

@@ -22,6 +22,8 @@ from app.utils.timeutil import iso, now, parse, today_kst
 
 log = get_logger()
 
+REPO = "IssueFlow-"
+
 
 def _db() -> Database:
     return Database(get_settings().db_path)
@@ -55,6 +57,41 @@ def _gemini(db: Database):
 
     s = get_settings()
     return GeminiClient(s, db) if s.gemini_available else None
+
+
+RUN_OK = {"PUBLISHED", "READY", "SKIPPED", "WAITING"}
+RUN_BLOCKED = {"BLOCKED", "REVIEW_REQUIRED"}
+
+
+def _recorded(run, workflow: str):
+    """명령이 끝나면 공통 실행 요약 1개를 남긴다 (docs/RUN_SUMMARY_SCHEMA.md). run(a, facts)의 종료 코드는 그대로 돌려준다."""
+    def wrapped(a) -> int:
+        from app.run_summary import recording
+
+        with recording(get_settings().output_dir / "run-summary.json", REPO, workflow) as facts:
+            return run(a, facts)
+    return wrapped
+
+
+def _outcome(status: str) -> dict:
+    """게시 상태 → 공통 status. 처리 중·확인 불가처럼 끝나지 않은 상태는 PARTIAL."""
+    if status in RUN_OK:
+        return {"status": "PASS"}
+    kind = "BLOCKED" if status in RUN_BLOCKED else "FAIL" if status == "FAILED" else "PARTIAL"
+    return {"status": kind, "error_code": status}
+
+
+def _analytics_outcome(res: dict) -> dict:
+    """성과 수집 결과 → 공통 요약 값. 수집할 것이 없었으면 none (정상 수집으로 적지 않는다)."""
+    kinds = {e.rsplit(": ", 1)[-1] for e in res["errors"]}
+    denied = kinds & {"AUTH", "PERMISSION"}
+    if denied:
+        return {"status": "BLOCKED", "analytics_status": "no_scope", "error_code": sorted(denied)[0]}
+    got = bool(res["posts"]) or any(v is not None for v in (res["account"] or {}).values())
+    code = sorted(kinds)[0] if kinds else None
+    if got:
+        return {"status": "PARTIAL" if kinds else "PASS", "analytics_status": "ok", "error_code": code}
+    return {"status": "FAIL" if kinds else "PASS", "analytics_status": "none", "error_code": code}
 
 
 # ---------------------------------------------------------------- 명령
@@ -287,11 +324,20 @@ def cmd_analytics(a) -> int:
 
     s, db = get_settings(), _db()
     if a.action == "sync":
+        from app.run_summary import add_analytics
+
+        out = s.output_dir / "run-summary.json"
         client = make_client(s, db)
         if client is None:
             print("토큰이 없어 성과를 수집할 수 없습니다.")
+            add_analytics(out, REPO, "insights", status="BLOCKED", analytics_status="no_scope", error_code="token_missing")
             return 1
-        res = collect(s, db, client)
+        try:
+            res = collect(s, db, client)
+        except Exception as exc:
+            add_analytics(out, REPO, "insights", status="FAIL", analytics_status="none", error_code=type(exc).__name__)
+            raise
+        add_analytics(out, REPO, "insights", **_analytics_outcome(res))
         _print(res)
         opt = optimize(s, db)
         _print({"optimizer": opt})
@@ -326,13 +372,14 @@ def cmd_retry(a) -> int:
     return 0 if res.status in ("PUBLISHED", "READY", "SKIPPED") else 2
 
 
-def cmd_testpost(a) -> int:
+def _testpost(a, facts: dict) -> int:
     """형식을 지정한 실제 테스트 게시 (하루 1개 한도·게시 시간 무시). 검수 통과한 것만 올린다."""
     from app.media_host.base import get_host
     from app.pipeline.daily import make_client, step_check, step_generate, step_render
     from app.publish.service import PublishService
 
     s, db = get_settings(), _db()
+    facts.update(status="BLOCKED", error_code="publish_blocked")
     if not s.publishing_enabled:
         print("THREADS_PUBLISH_ENABLED=false → 테스트 게시를 하지 않습니다.")
         return 1
@@ -346,26 +393,35 @@ def cmd_testpost(a) -> int:
     if fmt != PostFormat.TEXT and not (ok and host.is_public):
         print(f"::error::{fmt.value} 테스트에는 공개 미디어 호스팅이 필요합니다: {why}")
         return 1
-    cid, pkg = step_generate(s, db, today_kst(), _gemini(db), True, force_format=fmt)
+    gemini = _gemini(db)
+    facts.clear()  # 여기부터 예외는 FAIL
+    cid, pkg = step_generate(s, db, today_kst(), gemini, True, force_format=fmt)
+    facts["model"] = gemini.last if gemini else None
     if pkg.format != PostFormat.TEXT:
         for n in step_render(s, db, pkg):
             print(n)
     if pkg.format != fmt:
         print(f"::error::요청 형식 {fmt.value}가 {pkg.format.value}로 대체됨 (렌더 실패)")
+        facts.update(status="FAIL", error_code="render_failed")
         return 2
     qr, pr = step_check(s, db, pkg)
     print(f"[{pkg.format.value}] {pkg.draft.title} · {qr.summary()} · {pr.summary()}")
     if not (qr.passed and pr.passed):
+        facts.update(_outcome("REVIEW_REQUIRED"))
         return 3
     db.log("INFO", "test_post", f"content {cid} format {fmt.value}")
     res = PublishService(s, db, client, host).publish(cid, live=True, force_daily=True)
+    facts.update(_outcome(res.status))
     line = f"테스트 게시 {fmt.value}: {res.status} {res.media_id} {res.permalink} — {res.detail}"
     print(line)
     _gh_summary([f"## IssueFlow test-post · {fmt.value} · **{res.status}**", "", f"- {pkg.draft.title}", f"- {line}"])
     return 0 if res.status == "PUBLISHED" else 2
 
 
-def cmd_today(a) -> int:
+cmd_testpost = _recorded(_testpost, "daily")
+
+
+def _today(a, facts: dict) -> int:
     from app.pipeline.daily import make_client, run_today
     from app.publish.oauth import TokenManager
 
@@ -389,12 +445,21 @@ def cmd_today(a) -> int:
         client = make_client(s, db, tm)
         if client is None:
             print("::error::THREADS_ACCESS_TOKEN 없음 → 실제 게시 불가")
+            facts.update(status="BLOCKED", error_code="token_missing")
             return 1
-    summary = run_today(s, db, live=live, gemini=_gemini(db), client=client, ignore_window=a.ignore_window,
-                        offline_research=a.offline)
+    gemini = _gemini(db)
+    try:
+        summary = run_today(s, db, live=live, gemini=gemini, client=client, ignore_window=a.ignore_window,
+                            offline_research=a.offline)
+    finally:
+        facts["model"] = gemini.last if gemini else None
+    facts.update(_outcome(summary.status))
     print("\n".join(summary.steps))
     _gh_summary([f"## IssueFlow today · {summary.run_date} · **{summary.status}**", ""] + [f"- {x}" for x in summary.steps])
     return summary.exit_code
+
+
+cmd_today = _recorded(_today, "daily")
 
 
 def cmd_state(a) -> int:
