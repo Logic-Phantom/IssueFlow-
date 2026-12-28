@@ -62,6 +62,25 @@ def applies(settings: Settings, fmt: str, options: list[str]) -> bool:
     return bool(settings.get("poll.enabled", False)) and fmt in allowed and bool(options)
 
 
+def required(settings: Settings) -> bool:
+    """모든 글에 투표가 있어야 하는가 (poll.required). 투표 기능이 꺼져 있으면 필수도 아니다."""
+    return bool(settings.get("poll.enabled", False)) and bool(settings.get("poll.required", False))
+
+
+def default_options(settings: Settings) -> list[str]:
+    """쓸 수 있는 선택지가 없을 때 붙이는, 어느 글에나 맞는 선택지 (poll.default_options)."""
+    return clean(settings, settings.get("poll.default_options", []))
+
+
+def fill_required(settings: Settings, draft: Any, fmt: str) -> bool:
+    """투표 필수인데 이 글에 쓸 수 있는 선택지가 없으면 기본 선택지로 채운다. 채웠으면 True."""
+    allowed = [str(f) for f in (settings.get("poll.formats", ["TEXT"]) or [])]
+    if not required(settings) or fmt not in allowed or not problems(settings, draft.poll):
+        return False
+    draft.poll = default_options(settings)
+    return True
+
+
 def attachment(options: list[str]) -> str:
     """poll_attachment 파라미터 값 (JSON 문자열)."""
     return json.dumps({k: v for k, v in zip(KEYS, options)}, ensure_ascii=False)
@@ -120,6 +139,8 @@ def decide_poll_day(settings: Settings, db: Any, run_date: str, options: list[st
     """오늘을 투표일로 할지. (결정, 이유)"""
     if not settings.get("poll.enabled", False):
         return False, "투표 꺼짐"
+    if required(settings):
+        return True, "투표일: 매일 투표 필수 (poll.required)"
     if not options or problems(settings, options):
         return False, "쓸 수 있는 투표 선택지 없음"
     score = debate_score(settings, discussion, has_contrast, structure)

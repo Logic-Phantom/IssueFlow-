@@ -43,9 +43,11 @@ class TrendReport:
     day: str
     categories: dict[str, CategoryTrend] = field(default_factory=dict)
 
-    def ranked(self, min_headlines: int) -> list[CategoryTrend]:
+    def ranked(self, min_headlines: int, weights: dict[str, float] | None = None) -> list[CategoryTrend]:
+        """열기 순. weights(카테고리 가중치)를 주면 열기에 곱해, 편이 갈리는 카테고리를 앞세운다."""
+        w = weights or {}
         rows = [t for t in self.categories.values() if len(t.headlines) >= min_headlines]
-        return sorted(rows, key=lambda t: t.heat, reverse=True)
+        return sorted(rows, key=lambda t: t.heat * float(w.get(t.category, 1.0)), reverse=True)
 
     def hot_terms(self) -> set[str]:
         return {term for t in self.categories.values() for term in t.hot_terms}

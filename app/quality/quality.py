@@ -66,6 +66,8 @@ def check_quality(settings: Settings, pkg: ContentPackage) -> Report:
         bmax = int(q.get("slide_body_max_chars", 120))
         long_ = [i + 1 for i, s in enumerate(pkg.slides) if len(s.body) > bmax]
         checks.append(CheckResult(name="카드 본문 길이", passed=not long_, detail=f"초과 카드 {long_}" if long_ else ""))
+    if pollmod.required(settings) and pkg.format == PostFormat.TEXT:
+        checks.append(CheckResult(name="투표 필수", passed=bool(d.poll), detail="" if d.poll else "쓸 수 있는 투표 선택지 없음"))
     if pollmod.applies(settings, pkg.format.value, d.poll):
         bad = pollmod.problems(settings, d.poll)
         checks.append(CheckResult(name="투표 선택지", passed=not bad, detail="; ".join(bad) or " / ".join(d.poll)))
