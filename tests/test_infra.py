@@ -186,6 +186,26 @@ def test_gemini_busy_model_leaves_budget_for_writing(settings, db, monkeypatch, 
     assert calls[3] == first  # 다음 실행에서는 첫 모델부터 다시 시도한다
 
 
+def test_gemini_two_busy_models_still_write_and_rewrite(settings, db, monkeypatch):
+    """무료 모델 두 개가 동시에 혼잡해도 상한 안에서 주제·본문·수정까지 부른다 (max_calls_per_run 3 → 5)."""
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaFAKEKEY1234567890")
+    monkeypatch.setattr("app.ai.gemini.time.sleep", lambda s: None)
+    models = [settings.get("gemini.model"), *settings.get("gemini.fallback_models")]
+    calls = []
+
+    def handler(req):
+        model = req.url.path.split("/models/")[1].split(":")[0]
+        calls.append(model)
+        if model != models[-1]:
+            return httpx.Response(503, json={"error": {"status": "UNAVAILABLE"}})
+        return httpx.Response(200, json={"modelVersion": model, "candidates": [{"content": {"parts": [{"text": "[]"}]}}]})
+
+    g = GeminiClient(settings, db, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    for step in ("주제", "본문", "수정"):
+        assert g.generate_json(step) == []
+    assert calls == [*models, models[-1], models[-1]]
+
+
 def test_gemini_single_model_still_retries_once(settings, db, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "AIzaFAKEKEY1234567890")
     monkeypatch.setattr("app.ai.gemini.time.sleep", lambda s: None)
