@@ -159,6 +159,49 @@ def test_gemini_falls_back_to_next_free_model(settings, db, monkeypatch, status)
     assert g.available and UsageLedger(db).calls_today("gemini") == len(calls)  # 대체 호출도 하루 상한에 센다
 
 
+@pytest.mark.parametrize("busy", ["503", "timeout"])
+def test_gemini_busy_model_leaves_budget_for_writing(settings, db, monkeypatch, busy):
+    """2026-12-23~28: 혼잡한 첫 모델을 두 번씩 불러 주제 단계에서 상한 3회를 다 쓰고 본문은 시드로 나갔다.
+
+    상한은 그대로 두고, 실패한 모델은 같은 실행에서 다시 부르지 않아 주제와 본문을 모두 쓴다."""
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaFAKEKEY1234567890")
+    monkeypatch.setattr("app.ai.gemini.time.sleep", lambda s: None)
+    first, second = settings.get("gemini.model"), settings.get("gemini.fallback_models")[0]
+    calls = []
+
+    def handler(req):
+        model = req.url.path.split("/models/")[1].split(":")[0]
+        calls.append(model)
+        if model == first:
+            if busy == "timeout":
+                raise httpx.ReadTimeout("busy", request=req)
+            return httpx.Response(503, json={"error": {"status": "UNAVAILABLE"}})
+        return httpx.Response(200, json={"modelVersion": model, "candidates": [{"content": {"parts": [{"text": "[]"}]}}]})
+
+    g = GeminiClient(settings, db, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert g.generate_json("주제") == [] and g.generate_json("본문") == []
+    assert calls == [first, second, second] and len(calls) <= int(settings.get("gemini.max_calls_per_run"))
+    g2 = GeminiClient(settings, db, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    g2.generate_json("다음 실행")
+    assert calls[3] == first  # 다음 실행에서는 첫 모델부터 다시 시도한다
+
+
+def test_gemini_single_model_still_retries_once(settings, db, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaFAKEKEY1234567890")
+    monkeypatch.setattr("app.ai.gemini.time.sleep", lambda s: None)
+    settings.raw["gemini"]["fallback_models"] = []
+    n = {"i": 0}
+
+    def handler(req):
+        n["i"] += 1
+        if n["i"] == 1:
+            return httpx.Response(503, json={})
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "{}"}]}}]})
+
+    g = GeminiClient(settings, db, http=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert g.generate_json("x") == {} and n["i"] == 2
+
+
 def test_gemini_daily_and_run_limits(settings, db, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "AIzaFAKEKEY1234567890")
     ok = lambda req: httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "{\"a\": 1}"}]}}]})

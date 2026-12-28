@@ -7,7 +7,7 @@
 - 시드는 최근 seed_reuse_window 개 안에서만 재사용을 막는다 (시드 수보다 작게 두어 고갈 방지).
 
 topic_score = Σ(항목 × topics.weights) - duplicate_penalty - policy_risk_penalty  (비중은 config/settings.yaml)
-편이 갈리는 주제만: discussion이 topics.min_discussion보다 낮은 후보는 다른 후보가 없을 때만 고른다.
+편이 갈리는 주제만: discussion이 topics.min_discussion(Gemini 주제는 min_discussion_gemini)보다 낮은 후보는 다른 후보가 없을 때만 고른다.
 """
 
 from __future__ import annotations
@@ -231,8 +231,9 @@ def select_topic(settings: Settings, db: Database, run_date: str, gemini: Gemini
         raise NoTopicAvailable(f"주제 후보가 {len(scored)}개뿐입니다 (최소 {min_c})")
     if not viable:
         raise NoTopicAvailable("중복·정책 위험이 없는 주제가 없습니다. topic_bank.yaml에 시드를 추가하거나 Gemini를 켜세요.")
-    min_d = float(settings.get("topics.min_discussion", 0.0))
-    viable = [c for c in viable if c.discussion >= min_d] or viable
+    min_seed = float(settings.get("topics.min_discussion", 0.0))
+    min_gemini = float(settings.get("topics.min_discussion_gemini", min_seed))
+    viable = [c for c in viable if c.discussion >= (min_seed if c.source == "bank" else min_gemini)] or viable
     if settings.get("trends.prefer_trend_topics", True):
         trend = [c for c in viable if c.source == "trend"]
         if trend:

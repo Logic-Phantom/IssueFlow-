@@ -213,3 +213,12 @@ def test_trend_topic_with_number_dropped(trends_on, db, monkeypatch):
     bad = dict(TOPIC, title="맞벌이라면 집안일도 50대 50으로 나눠야 할까")
     chosen, _ = select_topic(trends_on, db, "2026-12-04", _gemini(trends_on, db, monkeypatch, [bad, TOPIC]), trends=r)
     assert chosen.title == TOPIC["title"]
+
+
+@pytest.mark.parametrize("score,source", [(0.82, "trend"), (0.7, "bank")])
+def test_trend_topic_uses_its_own_discussion_threshold(trends_on, db, monkeypatch, score, source):
+    """Gemini는 갈리는 주제에도 0.82~0.89를 준다: 시드 기준(0.9)으로 버리지 않되, 밋밋한 주제는 버린다."""
+    http, _ = _rss_http(trends_on)
+    r = fetch_trends(trends_on, "2026-12-04", http=http)
+    g = _gemini(trends_on, db, monkeypatch, [dict(TOPIC, discussion=score)])
+    assert select_topic(trends_on, db, "2026-12-04", g, trends=r)[0].source == source
