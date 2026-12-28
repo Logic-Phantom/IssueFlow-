@@ -158,6 +158,7 @@ def step_render(settings: Settings, db: Database, pkg: ContentPackage) -> list[s
         notes.append(f"렌더 실패 → TEXT: {exc}")
         db.execute("DELETE FROM content_assets WHERE content_id = ?", (pkg.content_id,))
         pkg.format, pkg.slides, pkg.layout, pkg.palette = PostFormat.TEXT, [], "", ""
+        pollmod.fill_required(settings, pkg.draft, pkg.format.value)
     update_package(db, pkg)
     return notes
 
@@ -242,13 +243,18 @@ def run_today(settings: Settings, db: Database, *, live: bool, gemini: GeminiCli
         cid = existing["id"]
         pkg = load_package(db, cid)
         summary.add(f"2~4. 오늘 콘텐츠 {cid} 이어서 처리 ({pkg.format.value}, {pkg.draft.title})")
-        if pkg.draft.poll and pollmod.problems(settings, pkg.draft.poll):
-            # 규칙이 바뀌기 전에 저장된 선택지(2026-12-07: 글자 수 → UTF-8 바이트)는 버리고 투표 없이 게시한다
-            summary.add(f"저장된 투표 선택지가 규칙 위반 → 투표 없이 진행 ({'; '.join(pollmod.problems(settings, pkg.draft.poll))})")
+        # 규칙이 바뀌기 전에 저장된 선택지(2026-12-07: 글자 수 → UTF-8 바이트)는 버린다. 투표 필수면 기본 선택지로 바꾼다
+        why = "; ".join(pollmod.problems(settings, pkg.draft.poll))
+        if pollmod.fill_required(settings, pkg.draft, pkg.format.value):
+            summary.add(f"저장된 투표 선택지를 쓸 수 없음 → 기본 선택지로 진행 ({why})")
+            update_package(db, pkg)
+        elif pkg.draft.poll and why:
+            summary.add(f"저장된 투표 선택지가 규칙 위반 → 투표 없이 진행 ({why})")
             pkg.draft.poll = []
             update_package(db, pkg)
         if live and pkg.format != PostFormat.TEXT and not media_ok:
             pkg.format, pkg.slides, pkg.layout = PostFormat.TEXT, [], ""
+            pollmod.fill_required(settings, pkg.draft, pkg.format.value)
             update_package(db, pkg)
             summary.add("미디어 호스팅 불가 → TEXT로 전환")
     else:

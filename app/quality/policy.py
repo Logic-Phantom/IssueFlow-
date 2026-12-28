@@ -31,6 +31,8 @@ def quick_policy_risk(settings: Settings, text: str) -> str:
     """주제 후보 단계의 빠른 검사. 위험 사유 또는 빈 문자열."""
     p = settings.policy
     hits = _hits(text, p.get("group_slurs", {}).get("block", [])) + _hits(text, p.get("fake_news_format", {}).get("block", []))
+    # 출처 없는 숫자가 든 주제는 본문까지 이어져 게시 전 검사에서 막힌다 → 후보 단계에서 뺀다 (2026-12-28: "50대 50")
+    hits += [f"출처 없는 숫자 {n}" for n in unsourced_numbers(text, [], p.get("hypothetical_markers", []))]
     return ", ".join(hits)
 
 

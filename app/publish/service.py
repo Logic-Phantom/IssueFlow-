@@ -276,24 +276,31 @@ class PublishService:
         return PublishResult(S.PUBLISHED.value, c["id"], media_id, info.get("permalink", ""), "게시 완료", "live", payloads)
 
     def _create_text_or_single(self, c: dict[str, Any], qid: int, payload: dict[str, Any]) -> str:
-        """단일 컨테이너 생성. 투표 선택지 때문에 거부(400)되면 투표를 떼고 한 번만 다시 만든다.
+        """단일 컨테이너 생성. 투표 선택지 때문에 거부(400)되면 한 번만 다시 만든다.
+        poll.required면 기본 선택지로 바꿔서(그래도 거부되면 투표 없이 올리지 않고 실패), 아니면 투표를 떼고.
 
         400 검증 오류는 컨테이너가 만들어지지 않은 것이 확실하므로 재전송해도 중복 게시가 없다
-        (타임아웃과 다르다: 타임아웃은 재전송하지 않고 조회로 판정한다). 투표 하나 때문에 그날 글 전체를 잃지 않게 한다.
+        (타임아웃과 다르다: 타임아웃은 재전송하지 않고 조회로 판정한다). 선택지 하나 때문에 그날 글 전체를 잃지 않게 한다.
         """
         try:
             return self.client.create_container(payload)
         except PublishError as exc:
-            # 오류 문구에 기대지 않는다: 투표를 붙인 요청이 400 검증 오류면 투표 없이 한 번 더 (다른 원인이면 다시 같은 오류로 실패)
+            # 오류 문구에 기대지 않는다: 투표를 붙인 요청이 400 검증 오류면 투표를 바꿔 한 번 더 (다른 원인이면 다시 같은 오류로 실패)
             if not ("poll_attachment" in payload and exc.kind == ErrorKind.VALIDATION and exc.http_status == 400):
                 raise
             self._attempt(qid, "create_container", "poll_rejected", str(exc)[:300], exc.kind.value, exc.http_status)
-            log.warning("투표 선택지가 거부되어 투표 없이 다시 생성: %s", str(exc)[:200])
+            options = pollmod.default_options(self.s) if pollmod.required(self.s) else []
+            if pollmod.required(self.s) and (not options or payload["poll_attachment"] == pollmod.attachment(options)):
+                raise  # 기본 선택지까지 거부됐다: 투표 없는 글은 올리지 않는다
+            log.warning("투표 선택지가 거부되어 %s 다시 생성: %s", "기본 선택지로" if options else "투표 없이", str(exc)[:200])
             draft = json.loads(c.get("draft_json") or "{}")
-            draft["poll"] = []  # 성과 수집이 없는 투표를 찾지 않게
+            draft["poll"] = options  # 실제로 붙은 투표와 맞춘다 (성과 수집이 없는 투표를 찾지 않게)
             self.db.update("content_posts", {"id": c["id"]}, {"draft_json": json.dumps(draft, ensure_ascii=False),
                                                               "updated_at": iso()})
-            return self.client.create_container({k: v for k, v in payload.items() if k != "poll_attachment"})
+            retry = {k: v for k, v in payload.items() if k != "poll_attachment"}
+            if options:
+                retry["poll_attachment"] = pollmod.attachment(options)
+            return self.client.create_container(retry)
 
     def _valid_children(self, children: list[str]) -> list[str]:
         """이전 실행에서 만든 캐러셀 자식 컨테이너 중 아직 유효한(FINISHED/IN_PROGRESS) 것만 재사용."""

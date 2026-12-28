@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.config import load_yaml
 from app.content.composer import (build_slides, compose_text, made_with_ai_flag, offline_draft, write_content)
 from app.quality.policy import check_policy, unsourced_numbers
 from app.quality.quality import check_quality, slide_order_ok
@@ -11,6 +12,9 @@ from app.research.researcher import research
 from app.schemas import ContentPackage, Fact, PostFormat, TopicCandidate
 from app.topics.selector import NoTopicAvailable, score_candidates, seed_candidates, select_topic
 from app.utils.text import similarity, threads_length
+
+
+SEED_IDS = [s["id"] for s in load_yaml("topic_bank.yaml")["seeds"]]
 
 
 def _cand(settings, seed_id):
@@ -63,7 +67,7 @@ def test_category_streak_penalty(settings, db):
 
 
 def test_no_topic_when_all_used(settings, db):
-    settings.raw["topics"]["seed_reuse_window"] = 30  # 모든 시드가 재사용 금지 구간 안
+    settings.raw["topics"]["seed_reuse_window"] = settings.raw["topics"]["recent_window"] = len(settings.seeds)  # 모든 시드가 재사용 금지 구간 안
     for s in settings.seeds:
         _insert_post(db, s)
     with pytest.raises(NoTopicAvailable):
@@ -71,7 +75,7 @@ def test_no_topic_when_all_used(settings, db):
 
 
 def test_old_seed_reusable_after_window(settings, db):
-    """시드 수(24) < 최근 창(30)이라도 고갈되지 않는다: seed_reuse_window보다 오래된 시드는 다시 쓴다."""
+    """시드를 한 바퀴 다 써도 고갈되지 않는다: seed_reuse_window보다 오래된 시드는 다시 쓴다."""
     win = int(settings.get("topics.seed_reuse_window"))
     seeds = settings.seeds
     for i, s in enumerate(seeds):  # 앞쪽 시드일수록 오래 전에 씀
@@ -113,12 +117,10 @@ def test_text_length_rules():
     assert similarity("결혼 비용 문제", "결혼 비용 문제") == 1.0
 
 
-@pytest.mark.parametrize("seed_index", range(23))
-def test_every_seed_passes_quality_and_policy_in_all_formats(settings, db, seed_index):
+@pytest.mark.parametrize("seed_id", SEED_IDS)
+def test_every_seed_passes_quality_and_policy_in_all_formats(settings, db, seed_id):
     """오프라인(키 없음)으로 만든 모든 시드 콘텐츠가 품질·정책 검사를 통과한다."""
-    if seed_index >= len(settings.seeds):
-        pytest.skip()
-    seed = settings.seeds[seed_index]
+    seed = next(s for s in settings.seeds if s["id"] == seed_id)
     cand = _cand(settings, seed["id"])
     for fmt in (PostFormat.TEXT, PostFormat.IMAGE, PostFormat.CAROUSEL):
         pkg = write_content(settings, db, cand, [], "2026-11-30", None, True, fmt)
@@ -210,3 +212,29 @@ def test_carousel_slides_4_to_7(settings, db):
         d = offline_draft(settings, _cand(settings, seed["id"]), [])
         slides = build_slides(d, "A", PostFormat.CAROUSEL)
         assert 4 <= len(slides) <= 7 and slide_order_ok([s.role for s in slides])
+
+
+# ---------------- 논쟁형 주제 (2026-12-28) ----------------
+def test_only_divisive_topics_for_60_days(settings, db):
+    """오프라인 60일: 편이 갈리는 주제(discussion ≥ min_discussion)만 나오고, 군대·남녀·세대가 모두 등장한다."""
+    need = float(settings.get("topics.min_discussion"))
+    cats = set()
+    for i in range(60):
+        chosen, _ = select_topic(settings, db, f"2027-{1 + i // 28:02d}-{1 + i % 28:02d}")
+        assert chosen.discussion >= need, (i, chosen.title)
+        cats.add(chosen.category)
+        _insert_post(db, next(s for s in settings.seeds if s["id"] == chosen.seed_id))
+    assert {"military", "gender_roles", "marriage", "generation"} <= cats
+
+
+def test_calm_topics_used_only_when_nothing_else(settings, db):
+    settings.raw["topics"]["min_discussion"] = 1.1  # 기준을 넘는 주제가 하나도 없는 날
+    assert select_topic(settings, db, "2026-12-29")[0].title  # 멈추지 않고 남은 주제로 진행
+
+
+@pytest.mark.parametrize("bad", ["군무새들 또 시작", "취집하려고", "연금충들이", "퐁퐁남이라서"])
+def test_policy_blocks_group_slurs_of_new_topics(settings, db, bad):
+    """논쟁은 세게 붙여도 성별·병역·세대 비하 표현은 게시하지 않는다."""
+    pkg = write_content(settings, db, _cand(settings, "military_women_draft"), [], "2026-12-28", None, True, PostFormat.TEXT)
+    pkg.text = bad + "\n\n" + pkg.text
+    assert not check_policy(settings, pkg).passed

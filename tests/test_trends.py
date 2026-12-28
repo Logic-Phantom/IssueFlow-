@@ -193,3 +193,23 @@ def test_gemini_write_failure_falls_back_to_seed(trends_on, db, monkeypatch):
     r = fetch_trends(trends_on, "2026-12-04", http=http)
     _, pkg = step_generate(trends_on, db, "2026-12-04", g, True, offline_research=True, trends=r)
     assert pkg.writer == "offline" and pkg.notes[0].startswith("주제 출처: 시드")
+
+
+def test_category_weight_puts_divisive_news_first(trends_on, db):
+    """갈등 신호 수가 비슷하면 편이 갈리는 카테고리(가중치 큰 쪽) 뉴스를 주제 재료로 먼저 쓴다."""
+    from app.research.trends import CategoryTrend, TrendReport
+    from app.topics.selector import _top_trends
+
+    h = [{"title": "x", "source": "", "published": ""}] * 5
+    r = TrendReport("2026-12-28", {k: CategoryTrend(k, h, division=n) for k, n in
+                                   {"economy": 5, "lifestyle": 5, "military": 4, "gender_roles": 3}.items()})
+    assert [t.category for t in _top_trends(trends_on, r)] == ["military", "gender_roles"]
+
+
+def test_trend_topic_with_number_dropped(trends_on, db, monkeypatch):
+    """2026-12-28 실호출에서 나온 "50대 50": 숫자가 든 주제는 게시 전 정책 검사에서 막히므로 후보에서 뺀다."""
+    http, _ = _rss_http(trends_on)
+    r = fetch_trends(trends_on, "2026-12-04", http=http)
+    bad = dict(TOPIC, title="맞벌이라면 집안일도 50대 50으로 나눠야 할까")
+    chosen, _ = select_topic(trends_on, db, "2026-12-04", _gemini(trends_on, db, monkeypatch, [bad, TOPIC]), trends=r)
+    assert chosen.title == TOPIC["title"]

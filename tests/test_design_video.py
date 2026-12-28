@@ -47,9 +47,10 @@ def test_every_layout_renders_carousel_spec(settings, tmp_path, layout):
     assert len(hashes) == len(assets)
 
 
-def test_all_seeds_render_without_overflow(settings, tmp_path):
+@pytest.mark.parametrize("part", range(4))
+def test_all_seeds_render_without_overflow(settings, tmp_path, part):
     """모든 시드 × 카드 구성이 기본 레이아웃 몇 가지에서 넘침 없이 그려진다."""
-    for i, seed in enumerate(settings.seeds):
+    for i, seed in list(enumerate(settings.seeds))[part::4]:
         layout = list(LAYOUTS)[i % len(LAYOUTS)]
         slides = build_slides(_draft(settings, seed["id"]), "A", PostFormat.CAROUSEL)
         render_slides(settings, slides, layout, settings.designs["layouts"][layout]["palettes"][0], tmp_path / seed["id"],

@@ -6,8 +6,8 @@
 - Gemini가 없으면 시드 중 지금 뉴스에 나오는 키워드와 겹치는 것에 가산점(seed_trend_boost)을 준다.
 - 시드는 최근 seed_reuse_window 개 안에서만 재사용을 막는다 (시드 수보다 작게 두어 고갈 방지).
 
-topic_score = interest*0.20 + discussion*0.25 + freshness*0.15 + relevance*0.15 + evidence*0.15 + originality*0.10
-              - duplicate_penalty - policy_risk_penalty
+topic_score = Σ(항목 × topics.weights) - duplicate_penalty - policy_risk_penalty  (비중은 config/settings.yaml)
+편이 갈리는 주제만: discussion이 topics.min_discussion보다 낮은 후보는 다른 후보가 없을 때만 고른다.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from app.ai.usage import QuotaExceeded
 from app.config import Settings
 from app.database.db import Database
 from app.quality.policy import quick_policy_risk
-from app.research.trends import TrendReport
+from app.research.trends import CategoryTrend, TrendReport
 from app.schemas import TopicCandidate
 from app.utils.logger import get_logger
 from app.utils.text import keyword_overlap, similarity
@@ -81,10 +81,20 @@ def gemini_candidates(settings: Settings, gemini: GeminiClient, category: str, r
     return out
 
 
+def category_weights(settings: Settings) -> dict[str, float]:
+    return {k: float(c.get("weight", 1)) for k, c in settings.categories.items()}
+
+
+def _top_trends(settings: Settings, report: TrendReport) -> list[CategoryTrend]:
+    """주제 재료로 쓸 상위 카테고리: 갈등 신호 × 카테고리 가중치(편이 갈리는 정도)."""
+    ranked = report.ranked(int(settings.get("trends.min_headlines", 3)), category_weights(settings))
+    return ranked[: int(settings.get("trends.top_categories", 2))]
+
+
 def trend_candidates(settings: Settings, gemini: GeminiClient, report: TrendReport, recent_titles: list[str],
                      count: int = 4) -> list[TopicCandidate]:
     """뉴스 트렌드 → 같은 결의 질문형 주제 (Gemini 1회)."""
-    top = report.ranked(int(settings.get("trends.min_headlines", 3)))[: int(settings.get("trends.top_categories", 2))]
+    top = _top_trends(settings, report)
     if not top:
         return []
     per = int(settings.get("trends.headlines_per_category", 10))
@@ -122,8 +132,7 @@ def boost_seeds_by_trend(settings: Settings, cands: list[TopicCandidate], report
     """Gemini 없이도 갈등 신호가 큰 카테고리(상위 top_categories)에서 지금 뉴스에 나오는 키워드를 가진 시드를 앞세운다."""
     if not report:
         return
-    top = {t.category: t for t in report.ranked(int(settings.get("trends.min_headlines", 3)))
-           [: int(settings.get("trends.top_categories", 2))] if t.division > 0}
+    top = {t.category: t for t in _top_trends(settings, report) if t.division > 0}
     if not top:
         return
     boost = float(settings.get("trends.seed_trend_boost", 0.15))
@@ -222,6 +231,8 @@ def select_topic(settings: Settings, db: Database, run_date: str, gemini: Gemini
         raise NoTopicAvailable(f"주제 후보가 {len(scored)}개뿐입니다 (최소 {min_c})")
     if not viable:
         raise NoTopicAvailable("중복·정책 위험이 없는 주제가 없습니다. topic_bank.yaml에 시드를 추가하거나 Gemini를 켜세요.")
+    min_d = float(settings.get("topics.min_discussion", 0.0))
+    viable = [c for c in viable if c.discussion >= min_d] or viable
     if settings.get("trends.prefer_trend_topics", True):
         trend = [c for c in viable if c.source == "trend"]
         if trend:

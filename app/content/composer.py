@@ -253,7 +253,7 @@ def write_content(settings: Settings, db: Database, cand: TopicCandidate, facts:
             fmt, why = PostFormat.TEXT, "지정 형식이지만 미디어 호스팅 불가 → TEXT"
         poll_day = fmt == PostFormat.TEXT  # 테스트 게시로 TEXT를 지정하면 투표도 함께 확인한다
     elif settings.get("poll.enabled", False):
-        # 논쟁이 붙을 만한 날만 TEXT+투표, 나머지 날은 카드형
+        # poll.required면 매일 TEXT+투표, 아니면 논쟁이 붙을 만한 날만 TEXT+투표하고 나머지 날은 카드형
         poll_day, pwhy = pollmod.decide_poll_day(settings, db, run_date, draft.poll, cand.discussion,
                                                  bool(draft.contrast and draft.contrast.filled()), structure)
         notes.append(pwhy)
@@ -282,6 +282,8 @@ def write_content(settings: Settings, db: Database, cand: TopicCandidate, facts:
     pkg = package(draft, writer)
     if writer == "gemini":
         pkg = _rewrite_until_quality(settings, gemini, cand, structure, facts, pkg, package, poll_day)
+    if pollmod.fill_required(settings, pkg.draft, fmt.value):  # 다시 써도 쓸 만한 선택지가 없을 때
+        pkg.notes.append("쓸 수 있는 투표 선택지 없음 → 기본 선택지")
     if pollmod.applies(settings, fmt.value, pkg.draft.poll):
         pkg.notes.append(f"투표 첨부: {' / '.join(pkg.draft.poll)}")
     return pkg
@@ -313,6 +315,8 @@ def _rewrite_until_quality(settings: Settings, gemini: GeminiClient | None, cand
         hints = [f"- {b}" for b in bad]
         if any(b.startswith("제목-본문 일치") for b in bad):
             hints.append("- 제목의 핵심 단어(명사)를 hook·problem·claim·core 중 두 곳 이상에 같은 표기로 다시 쓴다. 비유만으로 된 제목 금지.")
+        if any(b.startswith("투표 필수") for b in bad):
+            hints.append("- poll에 마지막 질문에 답하는 선택지 2~4개를 넣는다. 각 한글 8자 이내(공백 포함, UTF-8 25바이트 이하), 숫자 금지.")
         feedback = "[이전 초안이 품질 검사에서 떨어졌다. 아래를 고쳐 처음부터 다시 쓴다]\n" + "\n".join(hints)
         try:
             d = gemini_draft(settings, gemini, cand, structure, facts, feedback=feedback)
