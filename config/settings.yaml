@@ -111,7 +111,8 @@ trends:                         # 사회 이슈 트렌드 읽기 (무료, 키 �
 
 topics:
   min_candidates: 5
-  min_discussion: 0.9           # 편이 갈리는 주제만: discussion이 이보다 낮은 후보는 남은 후보가 없을 때만 쓴다
+  min_discussion: 0.9           # 편이 갈리는 주제만: discussion이 이보다 낮은 시드는 남은 후보가 없을 때만 쓴다
+  min_discussion_gemini: 0.8    # Gemini가 스스로 매긴 점수의 기준. 갈리는 주제에도 0.82~0.89를 준다 (2026-12-28 실호출)
   seed_reuse_window: 20         # 시드는 최근 이 개수 안에서만 재사용 금지 (discussion 0.9 이상 시드 29개 > 20이라 고갈되지 않는다)
   recent_window: 30             # 최근 30개 게시물과 유사도 검사
   duplicate_threshold: 0.42     # 문자 2-gram 자카드 유사도 이 이상이면 중복
