@@ -13,13 +13,13 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 
 ---
 
-## 1. 현재 상태 (2026-12-01)
+## 1. 현재 상태 (2026-12-29)
 
 | 영역 | 내용 | 상태 |
 |---|---|---|
 | 주제 자동 선정 | **사회 이슈 트렌드 우선**: 카테고리별 검색어로 Google 뉴스 RSS(무료·키 없음) 최근 3일 기사 제목 수집 → 연예·정치 인물·범죄 기사 제외 → 갈등 신호(논란·찬반·형평성…) × 카테고리 가중치 상위 2개 카테고리의 제목을 Gemini에 넘겨 **편이 갈리는** 질문형 주제 생성(인물·사건 단정·기사 숫자 금지). 토론성이 낮은 주제(시드 0.9, Gemini 0.8 미만)는 다른 후보가 없을 때만 사용 → 중복·정책 감점 후 트렌드 주제 우선. Gemini가 없으면 갈등 상위 카테고리의 시드에 가산점. 시드는 최근 20개 안에서만 재사용 금지(고갈 방지) | 트렌드 수집 PASS (실제 RSS, 12-04: 빈부격차 갈등 신호 11·직장 6) / 트렌드→Gemini 주제 **PASS (로컬 실호출)** — GitHub Secret 등록(12-04), Actions 실행은 12-05 07:00 첫 확인 (NOT_TESTED) |
 | 자료 조사 | 한국은행 ECOS 공식 API (기준금리·소비자물가 전년동월비). 출처·URL·기준 시점·조회 시각·계산 근거 저장. 실패하면 숫자 없는 의견형 | PASS — **실제 ECOS 조회 성공** (소비자물가 2026년 10월 기준 전년비 2.8%, 기준금리 2026년 10월 연 3.00%) |
-| 콘텐츠 작성 | 전개 유형 A~G(현실 직격·이중잣대·비교·상황극·반전·통계·선택)를 재료에 맞춰 순환. Gemini 실패·한도 초과 시 오프라인 작성기 | PASS (오프라인) / Gemini 실호출 NOT_TESTED (키 없음, 모의 테스트 PASS) |
+| 콘텐츠 작성 | 전개 유형 A~G(현실 직격·이중잣대·비교·상황극·반전·통계·선택)를 재료에 맞춰 순환. Gemini 실패·한도 초과 시 오프라인 작성기 | PASS (오프라인) / Gemini 실호출 PASS (2026-12-28 로컬, 무료 모델 `gemini-3.8-flash` → `gemini-3.5-flash-lite`) |
 | 품질·정책 검사 | 길이(이모지 UTF-8 바이트)·Hook·질문 마무리·제목-본문 일치·반대 관점·카드 순서·유형 요건 / 집단 비하·일반화·명예훼손·허위 뉴스 형식·댓글 강요·개인정보·**출처 없는 수치**·AI 표시. 실패하면 `REVIEW_REQUIRED` (게시 안 함) | PASS (시드 45개 × 3형식 전부 통과) |
 | 디자인 | 미니멀 에디토리얼 레이아웃 8종 × 팔레트 6종. 최근 3개 레이아웃 회피, 카드마다 다른 배경, 텍스트 넘침 = 렌더 실패(다른 레이아웃으로 재시도 → 그래도 넘치면 TEXT로 대체), PNG+JPG, 1080×1350 | PASS |
 | 영상 | 카드 → 1080×1920 · H.264 yuv420p · 30fps · AAC(무음) · faststart · 4초/장 + 0.6초 디졸브. ffmpeg로 규격 자동 검사, 실패 시 캐러셀로 대체 | PASS (로컬 9초) |
@@ -30,8 +30,8 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 미디어 호스팅 | GitHub Pages(기본, 무료) / Cloudflare R2(선택) / local(dry-run). 덮어쓰기 금지, 무료 한도 초과 시 중단, 공개 URL 열림 확인 후 게시, 보관 14일 | **PASS** — Pages 활성화(https://logic-phantom.github.io/IssueFlow-/), 카드 7장 업로드 후 Threads가 가져감 |
 | 성과 분석 | 24h·72h·7일·누적 스냅샷, 계정 팔로워·클릭·조회, 미지원 지표 NULL, 표본 부족 판단 보류, 카테고리 가중치 ±20% 자동 조정(표본 8개 이상) | **실제 Insights 수집 PASS** (게시물 3개 누적 스냅샷·계정 지표, 오류 0) / 24h·72h 스냅샷은 시점 도래 후 확인 |
 | 대시보드 | `python -m app.main dashboard` → 오늘 콘텐츠·다음 게시·인증·사용량·검수·카드 넘기기·영상·성과·실행 버튼 | PASS (크롬에서 화면 확인) |
-| 자동 실행 | GitHub Actions `daily`(07:00 KST + 12:40·19:40 재시도), `insights`(09:10), `ci` + Claude Cloud 07:00 정시 트리거 | PASS — `ci`·`daily`(dry-run·publish-now·test-post)·`insights` 모두 GitHub 서버에서 성공, 실행 간 암호화 DB 이어 쓰기 확인 / 07:00 예약 실행 NOT_TESTED (12-02 첫 실행) |
-| 테스트 | `python -m pytest -q` | **145 passed** (로컬 Windows, 2026-12-04) |
+| 자동 실행 | GitHub Actions `daily`(07:00 KST + 12:40·19:40 재시도), `insights`(09:10), `ci` + 07:00 정시 시작(`morning-dispatch`, MorningBrief 저장소) | PASS — `ci`·`daily`(dry-run·publish-now·test-post)·`insights` 모두 GitHub 서버에서 성공, 실행 간 암호화 DB 이어 쓰기 확인 / 07:00 정시 실행 PASS (2026-12-29 07:00:07 시작, 07:01:23 게시) |
+| 테스트 | `python -m pytest -q` | **253 passed** (로컬 Windows, 2026-12-29) |
 
 ---
 
@@ -440,4 +440,5 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 - 증상: 12-27 19:40 실행이 평소 50초 → 280초. HQ에 ‘실행 시간이 계속 늘고 있음’으로 올라왔다.
 - 원인: 글 작성이 아니라 우분투 미러가 느려(48.5kB/s) `fonts-nanum` 10MB를 받는 데 213초가 걸렸다.
 - 수정: `daily.yml` — 받은 `.deb`를 Actions 캐시에 보관하고, 있으면 미러에 접속하지 않는다. 보관본이 깨졌으면 예전처럼 미러에서 설치한다.
-- 검증: 설치 스크립트를 가짜 명령으로 세 경우(첫 실행·보관본 있음·보관본 깨짐) 확인, `python -m pytest -q` **253 passed**. 실제 Actions 실행은 **NOT_TESTED**.
+- 검증: 설치 스크립트를 가짜 명령으로 세 경우(첫 실행·보관본 있음·보관본 깨짐) 확인, `python -m pytest -q` **253 passed**. 실제 Actions 실행 **PASS** (12-29 dry-run 2회: 두 번째 실행은 캐시에서 설치했고 전체 45초).
+- 오늘 자동 게시 **PASS**: 07:00:07에 `morning-dispatch`가 시작해 07:01:23에 투표 글을 올림([게시물](https://www.threads.com/@issue.plow/post/DhghsKHGnAH)).
