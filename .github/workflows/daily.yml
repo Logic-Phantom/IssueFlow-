@@ -78,9 +78,23 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      # 우분투 미러가 느린 날에는 폰트를 받는 데만 몇 분이 걸린다 (2026-12-27: 10MB 에 3분 33초).
+      # 한 번 받은 .deb 를 보관해 두고, 있으면 미러에 접속하지 않는다.
+      - name: 한글 폰트 보관
+        uses: actions/cache@v5
+        with:
+          path: ~/font-debs
+          key: font-debs-ubuntu24.04-nanum-v1
+
       - name: 한글 폰트·설치
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q fonts-nanum
+          if ! ls ~/font-debs/*.deb >/dev/null 2>&1; then
+            mkdir -p ~/font-debs
+            sudo apt-get update -q
+            (cd ~/font-debs && apt-get download -q fonts-nanum)
+          fi
+          # 보관한 파일이 깨졌으면 예전처럼 미러에서 설치한다
+          sudo dpkg -i ~/font-debs/*.deb || { sudo apt-get update -q && sudo apt-get install -y -q fonts-nanum; }
           pip install -r requirements.txt
 
       - name: 상태 복원
