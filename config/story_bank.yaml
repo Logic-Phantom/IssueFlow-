@@ -1,0 +1,695 @@
+# 사연형 콘텐츠 재료 (content.style: story). 투표 글(대화를 글로 옮김) 또는 사진 글(대화 캡처 이미지)로 나간다.
+# 원칙: 처지가 달라 답이 갈리는 "상황"을 다룬다. 성별·세대 같은 집단을 편으로 나누거나 조롱하지 않는다.
+#       실존 인물·실명·상호·숫자를 쓰지 않는다 (금액은 말로 돌려 쓴다). 이름 대신 관계 호칭만 쓴다.
+#       모든 대화는 지어낸 상황이다 → 사진 또는 본문에 story.label("각색한 이야기")이 자동으로 붙는다.
+# 필드
+#   title      글의 첫 줄이자 투표 질문. 어느 편인지 고르게 하는 질문, 40자 이하
+#   story.kind chat(노란 말풍선) | message(파란 말풍선) | lockscreen(잠금화면 알림) | search(최근 검색어)
+#   story.name 상대 호칭. lockscreen은 줄마다 from을 쓴다
+#   story.lines who: me|other, text(한 줄 40자 이하), time(화면 표시용 시각)
+#   perspectives 두 입장. 각자 편이 실제로 하는 가장 강한 논리
+#   poll       2~4개, 각 UTF-8 25바이트 이하(한글 약 8자)
+categories:
+  dating:
+    name: 연애와 이별
+    weight: 15
+    topic_tag: 연애
+    topics: [위치 공유, 전 애인과의 연락, 답장 속도, 첫 만남 계산, 이성 친구, 권태기, 새벽 연락]
+  newlywed:
+    name: 결혼 준비와 부부
+    weight: 15
+    topic_tag: 결혼
+    topics: [신혼집 비밀번호, 월급 합치기, 예단 생략, 오랜만의 청첩장, 부모의 결혼 반대]
+  friendship:
+    name: 친구와 인간관계
+    weight: 15
+    topic_tag: 인간관계
+    topics: [당일 약속 취소, 술값 정산, 친구가 좋아했던 사람, 친구 애인의 연락, 손절]
+  home:
+    name: 부모와 형제
+    weight: 10
+    topic_tag: 가족
+    topics: [부모님 용돈, 명절 순서, 가족에게 빌려준 돈, 독립, 간섭]
+  office:
+    name: 직장 생활
+    weight: 10
+    topic_tag: 직장
+    topics: [휴가 중 연락, 연봉 질문, 회식과 기념일, 먼저 퇴근, 업무 떠넘기기]
+  spending:
+    name: 돈과 소비
+    weight: 5
+    topic_tag: 소비
+    topics: [할부 명품, 무리한 여행, 적금과 현재의 행복]
+
+seeds:
+  - id: st_location_share
+    category: dating
+    topic: 위치 공유
+    title: 위치 공유해 달라는 말, 사랑일까 집착일까
+    story:
+      kind: chat
+      name: 애인
+      lines:
+        - {who: other, text: "나 오늘 회식 있어", time: "오후 6:12"}
+        - {who: me, text: "끝나면 연락해", time: "오후 6:13"}
+        - {who: me, text: "위치도 공유해 줘", time: "오후 6:13"}
+        - {who: other, text: "위치는 왜?", time: "오후 6:20"}
+        - {who: me, text: "그냥 걱정돼서 그러지", time: "오후 6:20"}
+        - {who: other, text: "나 못 믿어?", time: "오후 6:31"}
+    hook: 걱정된다는 말과 못 믿는다는 말은 한 끗 차이입니다.
+    problem: 보내는 쪽은 안심하고 싶고, 받는 쪽은 감시당하는 기분이 듭니다.
+    perspectives:
+      - 숨길 게 없으면 위치 공유쯤은 해줄 수 있다는 사람이 있고
+      - 사랑한다고 사생활까지 내줄 수는 없다는 사람이 있습니다.
+    claim: 믿음은 확인해서 생기는 게 아니라 확인하지 않아도 될 때 생깁니다.
+    core: 위치를 알아도 불안하다면 문제는 위치가 아닐지도 모릅니다.
+    conclusion: 안심의 기준은 둘이 함께 정해야 합니다.
+    question: 여러분이라면 위치를 공유하시겠나요?
+    poll: ["당연히 공유", "그건 집착"]
+    keywords: [위치 공유, 연인, 집착, 믿음]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_ex_friend
+    category: dating
+    topic: 전 애인과의 연락
+    title: 전 애인과 친구로 지내는 연인, 이해할 수 있을까
+    story:
+      kind: message
+      name: 애인
+      lines:
+        - {who: me, text: "아까 전화 온 사람 누구야?", time: "오후 9:41"}
+        - {who: other, text: "아 전에 만났던 사람"}
+        - {who: me, text: "아직도 연락해?"}
+        - {who: other, text: "이제 그냥 친구야. 그게 왜?"}
+    hook: 정말 아무 사이가 아니라서 말하는 걸까요.
+    problem: 아니면 아무 사이가 아니라고 말해야 하는 사이일까요.
+    perspectives:
+      - 다 지난 일인데 연락처까지 지우라는 건 지나치다는 사람이 있고
+      - 지금 만나는 사람이 불편하다면 정리하는 게 예의라는 사람이 있습니다.
+    claim: 문제는 전 애인이 아니라 지금 애인의 불편함을 가볍게 여기는 태도입니다.
+    core: 친구라는 말이 설명이 될 때도 있고 변명이 될 때도 있습니다.
+    conclusion: 떳떳하다면 먼저 말했을 겁니다.
+    question: 여러분은 전 애인과 연락하는 연인을 이해할 수 있나요?
+    poll: ["이해한다", "절대 안 된다"]
+    keywords: [전 애인, 연인, 연락, 친구]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_sleep_lie
+    category: dating
+    topic: 연인의 거짓말
+    title: 먼저 잔다던 애인이 술집에 있다면, 바로 따져야 할까
+    story:
+      kind: lockscreen
+      clock: "11:48"
+      lines:
+        - {who: other, from: 친구, text: "야 네 애인 지금 여기 술집에 있는데? 너도 알아?", time: 지금}
+        - {who: other, from: 애인, text: "오늘 너무 피곤해서 먼저 잘게. 잘 자", time: "38분 전"}
+    hook: 두 알림 사이에 거짓말이 하나 있습니다.
+    problem: 사정이 있었을 수도 있지만, 먼저 잔다던 말은 이미 사실이 아닙니다.
+    perspectives:
+      - 바로 전화해서 물어봐야 오해가 커지지 않는다는 사람이 있고
+      - 내일 스스로 말하는지 지켜보는 게 더 정확하다는 사람이 있습니다.
+    claim: 술집에 간 것보다 잔다고 말한 게 더 오래 남습니다.
+    core: 작은 거짓말은 들키는 순간 그동안의 말까지 의심하게 만듭니다.
+    conclusion: 숨긴 이유가 숨긴 일보다 중요합니다.
+    question: 여러분이라면 지금 전화하시겠나요?
+    poll: ["바로 전화한다", "내일 물어본다", "모른 척한다"]
+    keywords: [거짓말, 애인, 술집, 의심]
+    scores: {interest: 1.0, discussion: 0.95}
+
+  - id: st_first_meal_split
+    category: dating
+    topic: 첫 만남 계산
+    title: 첫 만남에 밥값 반 보내겠다는 말, 예의일까 거절일까
+    story:
+      kind: chat
+      name: 소개팅 상대
+      lines:
+        - {who: me, text: "어제 잘 들어가셨어요?", time: "오전 10:02"}
+        - {who: other, text: "네! 덕분에 잘 들어갔어요", time: "오전 11:47"}
+        - {who: other, text: "아 어제 밥값 반 보내드릴게요", time: "오전 11:47"}
+        - {who: me, text: "아니에요 제가 사고 싶었어요", time: "오전 11:49"}
+        - {who: other, text: "그래도 계좌 알려주세요 ^^", time: "오후 1:15"}
+    hook: 누군가에게는 배려로, 누군가에게는 선 긋기로 읽히는 말입니다.
+    problem: 밥값을 반 보내겠다는 말 뒤에는 다음 약속이 없었습니다.
+    perspectives:
+      - 부담 주기 싫어서 깔끔하게 나누는 것뿐이라는 사람이 있고
+      - 다음에 만날 마음이 있으면 다음엔 제가 살게요라고 한다는 사람이 있습니다.
+    claim: 관심이 있으면 빚을 남기고, 없으면 정산을 합니다.
+    core: 같은 계산도 마음에 따라 다르게 들립니다.
+    conclusion: 돈보다 그다음 말이 답입니다.
+    question: 여러분은 이 말을 어떻게 받아들이나요?
+    poll: ["예의다", "거절 신호다"]
+    keywords: [소개팅, 밥값, 첫 만남, 거절]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_story_no_reply
+    category: dating
+    topic: 답장 속도
+    title: 답장은 없는데 스토리는 올리는 사람, 마음이 식은 걸까
+    story:
+      kind: chat
+      name: 애인
+      lines:
+        - {who: me, text: "점심 먹었어?", time: "오후 12:30"}
+        - {who: me, text: "많이 바빠?", time: "오후 4:05"}
+        - {who: other, text: "아 미안 이제 봤어", time: "오후 9:52"}
+        - {who: me, text: "스토리는 아까 올렸던데", time: "오후 9:53"}
+        - {who: other, text: "그건 그냥 잠깐 올린 거지", time: "오후 10:20"}
+    hook: 답장할 시간이 없던 게 아니라 답장할 마음이 없던 걸까요.
+    problem: 기다린 쪽은 스토리를 봤고, 올린 쪽은 별일 아니라고 말합니다.
+    perspectives:
+      - 스토리 올릴 시간은 있고 답장할 시간은 없다는 게 답이라는 사람이 있고
+      - 답장은 제대로 하고 싶어서 미뤘을 수도 있다는 사람이 있습니다.
+    claim: 바쁜 사람은 많지만 좋아하는 사람을 잊을 만큼 바쁜 사람은 드뭅니다.
+    core: 서운한 건 늦은 답장이 아니라 밀려난 순서입니다.
+    conclusion: 연락은 시간이 아니라 우선순위의 문제입니다.
+    question: 여러분은 마음이 식은 거라고 보시나요?
+    poll: ["식은 거다", "바쁠 수 있다"]
+    keywords: [답장, 스토리, 연락, 마음]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_ex_dawn
+    category: dating
+    topic: 새벽 연락
+    title: 새벽에 온 전 애인의 "잘 지내?", 답장해야 할까
+    story:
+      kind: message
+      name: 저장 안 한 번호
+      lines:
+        - {who: other, text: "자?", time: "오전 1:47"}
+        - {who: other, text: "잘 지내?"}
+        - {who: other, text: "그냥 생각나서 보내봤어"}
+        - {who: me, typing: true}
+    hook: 낮에는 오지 않던 연락이 꼭 새벽에 옵니다.
+    problem: 번호는 지웠는데 뒷자리는 아직 외우고 있습니다.
+    perspectives:
+      - 용기 내서 보낸 말이니 한 번은 들어볼 만하다는 사람이 있고
+      - 새벽 감정은 아침이면 사라지니 답장할 필요 없다는 사람이 있습니다.
+    claim: 그리운 게 나인지 외로운 게 자기인지는 해가 뜨면 알 수 있습니다.
+    core: 정말 보고 싶었다면 새벽이 아니라 낮에도 연락했을 겁니다.
+    conclusion: 답장은 언제든 할 수 있지만 되돌릴 수는 없습니다.
+    question: 여러분이라면 새벽 연락에 답장하시겠나요?
+    poll: ["답장한다", "읽고 무시", "바로 차단"]
+    keywords: [전 애인, 새벽, 재회, 답장]
+    scores: {interest: 1.0, discussion: 0.95}
+
+  - id: st_trip_friend
+    category: dating
+    topic: 이성 친구
+    title: 가족 같은 친구와 단둘이 여행 가는 애인, 보내줘야 할까
+    story:
+      kind: chat
+      name: 애인
+      lines:
+        - {who: other, text: "나 이번 주말에 여행 가", time: "오후 8:02"}
+        - {who: me, text: "누구랑?", time: "오후 8:02"}
+        - {who: other, text: "어릴 때부터 친구인 애 있잖아", time: "오후 8:05"}
+        - {who: me, text: "단둘이?", time: "오후 8:05"}
+        - {who: other, text: "응 걔는 진짜 가족 같은 애야", time: "오후 8:11"}
+        - {who: me, text: "나한텐 가족 아닌데", time: "오후 8:12"}
+    hook: 허락을 구한 걸까요, 통보를 한 걸까요.
+    problem: 가족 같은 친구라는 말은 듣는 사람에게는 아무 설명이 되지 않습니다.
+    perspectives:
+      - 오래된 우정까지 의심하면 연애를 못 한다는 사람이 있고
+      - 단둘이 여행은 친구라도 선을 넘은 거라는 사람이 있습니다.
+    claim: 입장을 바꿔도 괜찮다고 말할 수 있어야 정말 괜찮은 일입니다.
+    core: 믿음과 배려는 서로 대신할 수 없습니다.
+    conclusion: 여행보다 먼저 정해야 하는 건 둘의 기준입니다.
+    question: 여러분이라면 여행을 보내주시겠나요?
+    poll: ["보내준다", "절대 안 된다"]
+    keywords: [여행, 이성 친구, 애인, 기준]
+    scores: {interest: 1.0, discussion: 0.95}
+
+  - id: st_own_house
+    category: dating
+    topic: 조건을 묻는 첫 연락
+    title: 첫 연락에 집이 자가냐고 묻는 사람, 현실적일까 무례할까
+    story:
+      kind: chat
+      name: 소개팅 상대
+      lines:
+        - {who: other, text: "안녕하세요 소개받은 사람이에요", time: "오후 7:20"}
+        - {who: me, text: "안녕하세요! 반갑습니다", time: "오후 7:24"}
+        - {who: other, text: "실례지만 지금 집은 자가세요?", time: "오후 7:25"}
+        - {who: me, text: "네? 아직 전세인데요", time: "오후 7:31"}
+        - {who: other, text: "아 제가 좀 현실적인 편이라서요", time: "오후 7:33"}
+    hook: 이름보다 집을 먼저 물었습니다.
+    problem: 언젠가 물어볼 말이라면 첫 연락에 묻는 게 나을까요.
+    perspectives:
+      - 어차피 볼 조건이면 일찍 확인하는 게 서로 시간을 아낀다는 사람이 있고
+      - 사람을 만나기 전에 자산부터 묻는 건 무례하다는 사람이 있습니다.
+    claim: 현실적인 것과 무례한 것은 질문이 아니라 순서에서 갈립니다.
+    core: 조건을 보는 건 자유지만 첫 연락에서 조건만 보였습니다.
+    conclusion: 묻는 순서가 그 사람의 우선순위입니다.
+    question: 여러분은 이 질문이 현실적이라고 보시나요?
+    poll: ["현실적이다", "무례하다"]
+    keywords: [소개팅, 자가, 전세, 조건]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_comfort_word
+    category: dating
+    topic: 권태기
+    title: 편하다는 연인의 말, 사랑일까 권태기일까
+    story:
+      kind: search
+      lines:
+        - {who: other, from: 애인, text: "나 요즘 너랑 있으면 제일 편해", time: 지금}
+      searches: [편하다는 말 뜻, 권태기 증상, 설렘이 없는 연애, 오래 만난 연인 헤어지는 이유, 먼저 이별 말하는 법]
+    hook: 같은 문장인데 받은 사람은 검색창을 열었습니다.
+    problem: 편하다는 말이 고마우면서도 어딘가 서늘하게 들립니다.
+    perspectives:
+      - 편안함이야말로 오래가는 사랑이라는 사람이 있고
+      - 설렘이 사라졌다는 말을 돌려서 한 거라는 사람이 있습니다.
+    claim: 편하다는 말은 노력하지 않겠다는 뜻일 때 권태기가 됩니다.
+    core: 사랑이 식은 건지 자리를 잡은 건지는 말이 아니라 행동에서 보입니다.
+    conclusion: 편안함에도 정성은 필요합니다.
+    question: 여러분은 편하다는 말을 어떻게 듣나요?
+    poll: ["사랑이다", "권태기다"]
+    keywords: [편하다, 권태기, 연인, 설렘]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_door_code
+    category: newlywed
+    topic: 신혼집 비밀번호
+    title: 시부모님께 신혼집 비밀번호, 알려드려야 할까
+    story:
+      kind: chat
+      name: 배우자
+      lines:
+        - {who: other, text: "엄마가 우리 집 비밀번호 물어보셔", time: "오후 2:11"}
+        - {who: me, text: "비밀번호는 왜?", time: "오후 2:14"}
+        - {who: other, text: "없을 때 반찬 넣어주신대", time: "오후 2:14"}
+        - {who: me, text: "그럼 우리 엄마도 알려드릴게", time: "오후 2:20"}
+        - {who: other, text: "음 그건 좀 그렇지 않아?", time: "오후 2:35"}
+    hook: 반찬 이야기인 줄 알았는데 문 이야기였습니다.
+    problem: 한쪽 부모님은 되고 다른 쪽은 그렇다는 말에서 분위기가 바뀝니다.
+    perspectives:
+      - 도와주시려는 마음인데 비밀번호까지 숨기는 건 야박하다는 사람이 있고
+      - 부모님이라도 신혼집은 허락받고 들어오는 곳이라는 사람이 있습니다.
+    claim: 기준이 한쪽에만 다르면 그건 정이 아니라 불공평입니다.
+    core: 비밀번호를 알려주는 일보다 둘이 먼저 합의하는 일이 중요합니다.
+    conclusion: 우리 집의 규칙은 우리 둘이 정해야 합니다.
+    question: 여러분이라면 비밀번호를 알려드리겠나요?
+    poll: ["알려드린다", "절대 안 된다", "양가 다 안 된다"]
+    keywords: [신혼집, 비밀번호, 시부모님, 반찬]
+    scores: {interest: 1.0, discussion: 0.95}
+
+  - id: st_salary_merge
+    category: newlywed
+    topic: 부부 월급
+    title: 부부 월급, 합치는 게 맞을까 따로가 맞을까
+    story:
+      kind: chat
+      name: 배우자
+      lines:
+        - {who: other, text: "우리 이제 월급 합치자", time: "오후 10:03"}
+        - {who: me, text: "각자 관리하는 게 편한데", time: "오후 10:05"}
+        - {who: other, text: "부부인데 따로는 좀 그렇잖아", time: "오후 10:05"}
+        - {who: me, text: "그럼 내 옷 하나 살 때도 물어봐?", time: "오후 10:09"}
+        - {who: other, text: "숨길 거 있어?", time: "오후 10:16"}
+    hook: 월급 이야기로 시작해서 믿음 이야기로 끝났습니다.
+    problem: 합치자는 쪽은 미래를 말하고, 따로 하자는 쪽은 자유를 말합니다.
+    perspectives:
+      - 한 가정이면 돈도 한 통장이어야 모인다는 사람이 있고
+      - 생활비만 같이 내고 나머지는 각자 쓰는 게 덜 싸운다는 사람이 있습니다.
+    claim: 월급을 합치기 전에 합쳐야 하는 건 돈에 대한 생각입니다.
+    core: 통장을 숨기는 것과 통장을 따로 쓰는 것은 다른 일입니다.
+    conclusion: 투명하기만 하다면 방식은 부부마다 달라도 됩니다.
+    question: 여러분은 부부 월급을 합쳐야 한다고 보시나요?
+    poll: ["합쳐야 한다", "각자 관리"]
+    keywords: [부부, 월급, 통장, 생활비]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_late_invitation
+    category: newlywed
+    topic: 오랜만의 청첩장
+    title: 몇 년 만에 온 연락이 청첩장이면, 결혼식에 가야 할까
+    story:
+      kind: chat
+      name: 옛 친구
+      lines:
+        - {who: other, text: "야 잘 지내지?", time: "오후 3:30"}
+        - {who: me, text: "와 진짜 오랜만이다!", time: "오후 3:41"}
+        - {who: other, text: "나 결혼해 ㅎㅎ 청첩장 보낼게", time: "오후 3:41"}
+        - {who: me, text: "축하해! 근데 우리 몇 년 만이지?", time: "오후 3:50"}
+        - {who: other, text: "그러게 ㅋㅋ 꼭 와줘!", time: "오후 3:51"}
+    hook: 반가운 마음은 딱 두 번째 메시지까지였습니다.
+    problem: 청첩장이 아니었다면 이 연락은 오지 않았을지도 모릅니다.
+    perspectives:
+      - 좋은 날을 핑계로라도 다시 이어지면 좋은 일이라는 사람이 있고
+      - 필요할 때만 찾는 사이는 결혼식도 안 가도 된다는 사람이 있습니다.
+    claim: 청첩장은 초대장이지 그동안의 안부를 대신하는 말이 아닙니다.
+    core: 내 결혼식에 이 사람이 올지를 떠올려 보면 답이 나옵니다.
+    conclusion: 축하는 의무가 아니라 관계만큼 하는 것입니다.
+    question: 여러분이라면 결혼식에 가시겠나요?
+    poll: ["간다", "축의금만 보낸다", "안 간다"]
+    keywords: [청첩장, 결혼식, 축의금, 옛 친구]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_no_gift_wedding
+    category: newlywed
+    topic: 예단 생략
+    title: 예단 생략하자는 말, 그대로 믿어도 될까
+    story:
+      kind: search
+      lines:
+        - {who: other, from: 예비 시어머니, text: "얘야 우리 예단은 정말 안 해도 된다~", time: 지금}
+      searches: [예단 안 해도 된다는 말 진심, 예단 생략 후 서운, 예단 대신 선물 추천, 결혼 전 파혼 이유, 예비 시댁 눈치]
+    hook: 안 해도 된다는 말을 듣고 가장 먼저 한 일이 검색이었습니다.
+    problem: 믿고 생략하면 서운해하실까 봐, 준비하면 부담을 드릴까 봐 걱정입니다.
+    perspectives:
+      - 어른 말씀을 그대로 따르는 게 가장 예의라는 사람이 있고
+      - 말씀은 그래도 작은 정성은 보여야 뒷말이 없다는 사람이 있습니다.
+    claim: 진심인지 떠보는 말인지 고민하게 만드는 순간 이미 부담입니다.
+    core: 예단이 어려운 게 아니라 속뜻을 읽어야 하는 게 어렵습니다.
+    conclusion: 생략하자는 말은 양쪽이 같이 확인해야 진짜 생략입니다.
+    question: 여러분이라면 예단을 정말 생략하시겠나요?
+    poll: ["믿고 안 한다", "그래도 한다"]
+    keywords: [예단, 생략, 결혼 준비, 시댁]
+    scores: {interest: 0.95, discussion: 0.9}
+
+  - id: st_parents_oppose
+    category: newlywed
+    topic: 부모의 결혼 반대
+    title: 부모님이 반대하는 결혼, 밀어붙여도 될까
+    story:
+      kind: chat
+      name: 아빠
+      lines:
+        - {who: other, text: "그 사람은 무슨 일 하니", time: "오후 8:40"}
+        - {who: me, text: "프리랜서야", time: "오후 8:42"}
+        - {who: other, text: "그럼 결혼은 다시 생각해라", time: "오후 8:43"}
+        - {who: me, text: "아빠가 사는 거 아니잖아", time: "오후 8:51"}
+        - {who: other, text: "다 너 걱정해서 하는 말이야", time: "오후 9:10"}
+    hook: 직업을 말했을 뿐인데 결혼이 끝난 것처럼 말합니다.
+    problem: 부모님은 앞날을 보고, 당사자는 지금 옆에 있는 사람을 봅니다.
+    perspectives:
+      - 결혼은 결국 두 사람의 일이니 밀어붙여도 된다는 사람이 있고
+      - 가까운 가족이 반대하는 데에는 이유가 있다는 사람이 있습니다.
+    claim: 걱정은 조언까지고, 결정은 살아갈 사람의 몫입니다.
+    core: 반대를 이기는 건 말이 아니라 둘이 사는 모습입니다.
+    conclusion: 허락보다 책임질 준비가 먼저입니다.
+    question: 여러분이라면 반대하는 결혼을 밀어붙이시겠나요?
+    poll: ["밀어붙인다", "설득이 먼저", "다시 생각한다"]
+    keywords: [부모님, 결혼 반대, 프리랜서, 허락]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_friend_lover_dm
+    category: friendship
+    topic: 친구 애인의 연락
+    title: 친구 애인이 따로 보자고 하면, 친구에게 말해야 할까
+    story:
+      kind: lockscreen
+      clock: "10:26"
+      lines:
+        - {who: other, from: 친구 애인, text: "이번 주에 둘이 밥 먹을래요? 걔한텐 비밀로요", time: 지금}
+        - {who: other, from: 친구, text: "나 요즘 그 사람이랑 진짜 너무 행복해", time: "12분 전"}
+    hook: 하필 두 알림이 나란히 떴습니다.
+    problem: 말하면 친구가 무너지고, 안 하면 나까지 숨기는 사람이 됩니다.
+    perspectives:
+      - 친구라면 상처받더라도 바로 알려줘야 한다는 사람이 있고
+      - 괜히 말했다가 나만 이상한 사람이 될 수 있다는 사람이 있습니다.
+    claim: 비밀로 하자는 말이 붙은 순간 이미 친구에게 말해야 할 일입니다.
+    core: 나중에 알게 된 친구가 묻는 건 왜 그랬냐가 아니라 왜 말 안 했냐입니다.
+    conclusion: 지켜야 하는 건 비밀이 아니라 친구입니다.
+    question: 여러분이라면 친구에게 바로 말하시겠나요?
+    poll: ["바로 말한다", "거절만 한다", "모른 척한다"]
+    keywords: [친구, 친구 애인, 비밀, 배신]
+    scores: {interest: 1.0, discussion: 0.95}
+
+  - id: st_drink_split
+    category: friendship
+    topic: 술값 정산
+    title: 술 안 마신 사람도 술값을 똑같이 내야 할까
+    story:
+      kind: chat
+      name: 친구
+      lines:
+        - {who: other, text: "어제 거 정산 보냈어~", time: "오전 11:20"}
+        - {who: me, text: "나 술 한 잔도 안 마셨는데?", time: "오전 11:32"}
+        - {who: other, text: "에이 우리 원래 똑같이 나누잖아", time: "오전 11:33"}
+        - {who: me, text: "술값이 반이 넘던데", time: "오전 11:35"}
+        - {who: other, text: "그럼 다음부턴 따로 계산하든가", time: "오전 11:58"}
+    hook: 돈보다 마지막 말이 더 서운한 대화입니다.
+    problem: 말하면 쪼잔해 보이고, 안 하면 매번 남의 술값을 냅니다.
+    perspectives:
+      - 같이 놀았으면 똑같이 나누는 게 편하다는 사람이 있고
+      - 마시지도 않은 술값까지 내는 건 불공평하다는 사람이 있습니다.
+    claim: 똑같이 나누는 것과 공평하게 나누는 것은 다릅니다.
+    core: 먼저 빼주겠다고 말하는 친구가 한 명만 있어도 끝날 일입니다.
+    conclusion: 오래 볼 사이일수록 계산은 분명해야 합니다.
+    question: 여러분은 술값을 똑같이 내야 한다고 보시나요?
+    poll: ["똑같이 낸다", "술값은 뺀다"]
+    keywords: [술값, 정산, 친구, 더치페이]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_cancel_for_lover
+    category: friendship
+    topic: 당일 약속 취소
+    title: 연인 때문에 당일에 약속 깬 친구, 이해해야 할까
+    story:
+      kind: message
+      name: 친구
+      lines:
+        - {who: me, text: "나 도착했어! 어디야?", time: "오후 7:02"}
+        - {who: other, text: "진짜 미안 오늘 못 갈 것 같아"}
+        - {who: me, text: "뭐? 무슨 일 있어?"}
+        - {who: other, text: "애인이 갑자기 보자고 해서.."}
+        - {who: me, text: "나 이미 와 있다니까"}
+    hook: 미안하다는 말은 약속 장소에 도착한 뒤에 왔습니다.
+    problem: 아픈 것도 급한 일도 아닌, 연인이 보자고 했다는 이유였습니다.
+    perspectives:
+      - 연애 초반이면 그럴 수 있으니 한 번은 넘어간다는 사람이 있고
+      - 약속의 순서를 바꾼 건 나를 만만하게 본 거라는 사람이 있습니다.
+    claim: 약속을 깬 이유보다 내가 뒷순위라는 사실이 더 아픕니다.
+    core: 연인은 바뀌어도 친구는 남는다는 말, 친구가 먼저 지켜야 성립합니다.
+    conclusion: 한 번은 실수지만 두 번부터는 태도입니다.
+    question: 여러분이라면 이 친구를 이해하시겠나요?
+    poll: ["이해한다", "한 번은 참는다", "손절한다"]
+    keywords: [약속, 친구, 연인, 손절]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_friend_crush
+    category: friendship
+    topic: 친구가 좋아했던 사람
+    title: 친구가 좋아했던 사람과 사귀어도 될까
+    story:
+      kind: message
+      name: 친구
+      lines:
+        - {who: other, text: "너 그 사람이랑 연락해?", time: "오후 11:14"}
+        - {who: me, text: "응 요즘 자주 봐. 왜?"}
+        - {who: other, text: "나 예전에 걔 좋아했던 거 알잖아"}
+        - {who: me, text: "그거 한참 전 얘기 아니야?"}
+        - {who: other, text: "그래도 너는 그러면 안 되지"}
+    hook: 사귄 적은 없지만 좋아한 적은 있다고 합니다.
+    problem: 먼저 좋아했다는 이유로 상대의 마음까지 정할 수 있을까요.
+    perspectives:
+      - 사귄 것도 아닌데 친구가 막을 자격은 없다는 사람이 있고
+      - 알면서도 만나는 건 친구에 대한 예의가 아니라는 사람이 있습니다.
+    claim: 좋아했던 마음은 존중할 수 있지만 사람을 맡아둘 수는 없습니다.
+    core: 친구가 서운한 건 연애가 아니라 다른 사람에게 들은 일일지도 모릅니다.
+    conclusion: 허락은 필요 없어도 먼저 말할 필요는 있습니다.
+    question: 여러분은 사귀어도 된다고 보시나요?
+    poll: ["사귀어도 된다", "친구가 먼저다"]
+    keywords: [친구, 좋아했던 사람, 연애, 의리]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_parent_allowance
+    category: home
+    topic: 부모님 용돈
+    title: 내 형편이 빠듯한데 부모님 용돈, 계속 드려야 할까
+    story:
+      kind: lockscreen
+      clock: "9:03"
+      lines:
+        - {who: other, from: 은행, text: "잔액이 부족해 자동이체가 되지 않았습니다", time: 지금}
+        - {who: other, from: 엄마, text: "이번 달 용돈 고마워~ 우리 딸이 최고야", time: "5분 전"}
+    hook: 고맙다는 메시지와 잔액 부족 알림이 같은 화면에 떴습니다.
+    problem: 용돈을 줄이겠다는 말은 형편이 어렵다는 고백처럼 느껴집니다.
+    perspectives:
+      - 키워주신 걸 생각하면 줄이더라도 드려야 한다는 사람이 있고
+      - 내 생활이 무너지면 결국 부모님도 힘들어진다는 사람이 있습니다.
+    claim: 무리해서 드리는 용돈은 효도가 아니라 빚이 될 수 있습니다.
+    core: 부모님이 바라는 건 용돈보다 잘 지낸다는 말일지도 모릅니다.
+    conclusion: 솔직하게 말하는 것도 용기이고 효도입니다.
+    question: 여러분이라면 형편이 빠듯해도 용돈을 드리겠나요?
+    poll: ["드려야 한다", "내 생활 먼저", "줄여서 드린다"]
+    keywords: [부모님 용돈, 형편, 효도, 잔액]
+    scores: {interest: 0.95, discussion: 0.9}
+
+  - id: st_holiday_order
+    category: home
+    topic: 명절 순서
+    title: 명절에 어느 집 먼저 갈지, 번갈아 가는 게 맞을까
+    story:
+      kind: chat
+      name: 엄마
+      lines:
+        - {who: other, text: "이번 명절엔 사돈댁부터 간다며?", time: "오전 9:12"}
+        - {who: me, text: "응 작년엔 우리 집 먼저 갔잖아", time: "오전 9:20"}
+        - {who: other, text: "그래도 순서라는 게 있지", time: "오전 9:21"}
+        - {who: me, text: "그 순서는 누가 정한 건데", time: "오전 9:33"}
+        - {who: other, text: "너 결혼하더니 변했다", time: "오전 9:34"}
+    hook: 변한 건 사람일까요, 아니면 당연하던 순서일까요.
+    problem: 번갈아 가자는 말이 누군가에게는 서운한 말로 들립니다.
+    perspectives:
+      - 양쪽 다 부모님이니 번갈아 가는 게 공평하다는 사람이 있고
+      - 해오던 대로 하는 게 모두 편하다는 사람이 있습니다.
+    claim: 늘 같은 집이 먼저라면 그건 순서가 아니라 서열입니다.
+    core: 명절이 힘든 건 거리보다 눈치 때문입니다.
+    conclusion: 순서를 정하는 사람은 가는 사람이어야 합니다.
+    question: 여러분은 명절에 번갈아 가는 게 맞다고 보시나요?
+    poll: ["번갈아 간다", "각자 집으로", "하던 대로 간다"]
+    keywords: [명절, 순서, 사돈댁, 번갈아]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_sibling_loan
+    category: home
+    topic: 가족에게 빌려준 돈
+    title: 돈 안 갚는 가족에게 또 빌려줘야 할까
+    story:
+      kind: chat
+      name: 동생
+      lines:
+        - {who: other, text: "혹시 돈 좀 빌려줄 수 있어?", time: "오후 5:15"}
+        - {who: me, text: "저번에 빌려간 것도 아직인데", time: "오후 5:22"}
+        - {who: other, text: "이번엔 진짜 급해서 그래", time: "오후 5:22"}
+        - {who: me, text: "저번에도 그 말 했어", time: "오후 5:30"}
+        - {who: other, text: "가족끼리 진짜 너무하네", time: "오후 5:31"}
+    hook: 빌려준 사람이 너무한 사람이 되는 데 다섯 마디면 충분했습니다.
+    problem: 가족이라 거절이 어렵고, 가족이라 갚으라는 말은 더 어렵습니다.
+    perspectives:
+      - 정말 급할 때 가족이 아니면 누가 돕냐는 사람이 있고
+      - 갚지 않은 돈이 있으면 가족이라도 멈춰야 한다는 사람이 있습니다.
+    claim: 가족이라는 말은 부탁의 이유는 돼도 안 갚는 이유는 될 수 없습니다.
+    core: 빌려줄 거라면 받지 못해도 괜찮을 만큼만이어야 합니다.
+    conclusion: 거절은 관계를 끊는 말이 아니라 지키는 말일 수 있습니다.
+    question: 여러분이라면 가족에게 또 빌려주시겠나요?
+    poll: ["가족이니 준다", "더는 안 된다"]
+    keywords: [가족, 빌려준 돈, 동생, 거절]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_vacation_call
+    category: office
+    topic: 휴가 중 연락
+    title: 휴가 중에 온 회사 연락, 받아야 할까
+    story:
+      kind: chat
+      name: 팀장님
+      lines:
+        - {who: other, text: "쉬는데 미안해요", time: "오전 10:14"}
+        - {who: other, text: "그 파일 어디 있는지만 알려줘요", time: "오전 10:14"}
+        - {who: me, text: "공유 폴더에 올려뒀습니다", time: "오전 10:40"}
+        - {who: other, text: "온 김에 이것만 수정해 줄래요?", time: "오전 10:41"}
+        - {who: me, text: "제가 지금 공항이라서요", time: "오전 11:05"}
+        - {who: other, text: "비행기 타기 전에 잠깐이면 돼요 ^^", time: "오전 11:06"}
+    hook: 미안하다는 말로 시작한 부탁은 하나로 끝나지 않았습니다.
+    problem: 한 번 받으면 쉬는 날에도 연락되는 사람이 됩니다.
+    perspectives:
+      - 간단한 건 받아주는 게 서로 편하다는 사람이 있고
+      - 휴가는 연락을 받지 않는 것까지 포함이라는 사람이 있습니다.
+    claim: 잠깐이면 된다는 말은 부탁하는 사람의 시간으로 잰 말입니다.
+    core: 한 사람이 쉬면 멈추는 일이라면 문제는 휴가가 아니라 구조입니다.
+    conclusion: 쉬는 사람이 미안해할 일이 아닙니다.
+    question: 여러분은 휴가 중 회사 연락을 받으시나요?
+    poll: ["받아야 한다", "안 받는다", "급하면 받는다"]
+    keywords: [휴가, 회사 연락, 팀장, 업무]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_salary_question
+    category: office
+    topic: 연봉 질문
+    title: 동료가 연봉을 물으면 솔직하게 말해야 할까
+    story:
+      kind: message
+      name: 회사 동기
+      lines:
+        - {who: other, text: "이번에 연봉 얼마나 올랐어?", time: "오후 6:35"}
+        - {who: me, text: "갑자기 왜?"}
+        - {who: other, text: "나는 동결이래서.."}
+        - {who: me, typing: true}
+    hook: 올랐다고 말하면 미안하고, 숨기면 거짓말이 됩니다.
+    problem: 같이 입사했는데 이번엔 결과가 달랐습니다.
+    perspectives:
+      - 서로 알아야 회사와 제대로 협상할 수 있다는 사람이 있고
+      - 연봉은 아는 순간 사이가 틀어지는 정보라는 사람이 있습니다.
+    claim: 연봉을 숨겨서 편한 쪽은 동료가 아니라 회사일지도 모릅니다.
+    core: 비교가 두려운 건 숫자 때문이 아니라 기준을 모르기 때문입니다.
+    conclusion: 말할지 말지는 자유지만 거짓말은 오래 갑니다.
+    question: 여러분이라면 연봉을 솔직하게 말하시겠나요?
+    poll: ["말해준다", "얼버무린다", "절대 안 한다"]
+    keywords: [연봉, 동료, 동기, 비교]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_dinner_anniversary
+    category: office
+    topic: 회식과 기념일
+    title: 회식과 기념일이 겹쳤다면 어디로 가야 할까
+    story:
+      kind: lockscreen
+      clock: "5:52"
+      lines:
+        - {who: other, from: 팀장님, text: "오늘 회식 전원 참석인 거 알죠? 새로 오신 분 환영회예요", time: 지금}
+        - {who: other, from: 애인, text: "오늘 우리 기념일인 거 안 잊었지? 나 벌써 출발했어!", time: "3분 전"}
+    hook: 퇴근 직전, 두 약속이 동시에 울렸습니다.
+    problem: 빠지면 눈치가 보이고, 늦으면 기념일이 끝납니다.
+    perspectives:
+      - 기념일은 미리 정한 약속이니 당연히 먼저라는 사람이 있고
+      - 회식에 얼굴만 비추고 가는 게 현실적이라는 사람이 있습니다.
+    claim: 회식은 다음 달에도 있지만 서운함은 오늘부터 쌓입니다.
+    core: 어디로 가느냐보다 누구에게 먼저 미안하다고 하느냐가 마음의 순서입니다.
+    conclusion: 갑자기 잡힌 자리가 먼저 잡힌 약속을 이길 수는 없습니다.
+    question: 여러분이라면 회식과 기념일 중 어디로 가시겠나요?
+    poll: ["기념일 간다", "회식 간다", "들렀다 간다"]
+    keywords: [회식, 기념일, 팀장, 애인]
+    scores: {interest: 0.95, discussion: 0.9}
+
+  - id: st_leave_first
+    category: office
+    topic: 먼저 퇴근
+    title: 내 일 끝났으면 먼저 퇴근해도 될까
+    story:
+      kind: chat
+      name: 후배
+      lines:
+        - {who: other, text: "선배님 저 먼저 퇴근하겠습니다!", time: "오후 6:00"}
+        - {who: me, text: "지금 다들 남아 있는데?", time: "오후 6:02"}
+        - {who: other, text: "제 일은 다 끝났습니다", time: "오후 6:02"}
+        - {who: me, text: "도와줄 거 있는지 물어는 봤어?", time: "오후 6:05"}
+        - {who: other, text: "필요하면 말씀하셨을 것 같아서요", time: "오후 6:09"}
+    hook: 틀린 말은 하나도 없는데 분위기는 싸해졌습니다.
+    problem: 한쪽은 정해진 시간을 지켰고, 한쪽은 정해지지 않은 예의를 기대했습니다.
+    perspectives:
+      - 내 일이 끝났으면 퇴근은 당연한 권리라는 사람이 있고
+      - 팀이 바쁠 때 한마디 묻는 건 기본이라는 사람이 있습니다.
+    claim: 말하지 않은 기대는 상대에게는 없는 규칙입니다.
+    core: 일찍 가는 사람이 문제가 아니라 늦게 남는 게 당연한 게 문제입니다.
+    conclusion: 도움이 필요하면 눈치가 아니라 말로 해야 합니다.
+    question: 여러분은 먼저 퇴근해도 된다고 보시나요?
+    poll: ["당연히 퇴근", "한마디는 묻는다"]
+    keywords: [퇴근, 후배, 선배, 눈치]
+    scores: {interest: 0.95, discussion: 0.95}
+
+  - id: st_luxury_installment
+    category: spending
+    topic: 할부 명품
+    title: 무리해서라도 갖고 싶은 건 사는 게 맞을까
+    story:
+      kind: search
+      lines:
+        - {who: other, from: 엄마, text: "딸~ 적금은 잘 붓고 있지?", time: 지금}
+      searches: [적금 중도해지 손해, 가방 할부 개월 수, 중고 명품 되팔기, 월급날까지 버티는 법, 명품 가방 후회]
+    hook: 엄마의 메시지는 하필 적금 해지를 검색할 때 도착했습니다.
+    problem: 사면 몇 달이 빠듯하고, 안 사면 몇 달 내내 생각납니다.
+    perspectives:
+      - 갖고 싶을 때 사야 행복하고 돈은 또 벌면 된다는 사람이 있고
+      - 할부가 끝나기도 전에 설렘이 먼저 끝난다는 사람이 있습니다.
+    claim: 무리해서 산 물건은 갖는 순간부터 갚는 물건이 됩니다.
+    core: 사고 싶은 게 가방인지, 고생한 나에게 주는 보상인지 물어볼 일입니다.
+    conclusion: 후회하지 않을 자신이 있다면 그것도 선택입니다.
+    question: 여러분이라면 무리해서라도 사시겠나요?
+    poll: ["사야 후회 없다", "형편에 맞게"]
+    keywords: [명품, 할부, 적금, 소비]
+    scores: {interest: 0.95, discussion: 0.9}

@@ -24,8 +24,14 @@ def live(monkeypatch):
 
 @pytest.fixture
 def optional_poll(settings):
-    """poll.required: false → 예전 방식 (투표일/카드형 날을 나누고, 선택지가 거부되면 투표 없이 게시)."""
+    """poll.required: false (지금 기본값) → 투표일/카드형 날을 나누고, 선택지가 거부되면 투표 없이 게시."""
     settings.raw["poll"]["required"] = False
+
+
+@pytest.fixture
+def required_poll(settings):
+    """poll.required: true → 모든 글이 TEXT+투표."""
+    settings.raw["poll"]["required"] = True
 
 
 def _make(settings, db, fmt):
@@ -263,13 +269,13 @@ def test_resume_failed_day_with_old_rule_options(settings, db, fake, public_host
     assert all("poll_attachment" not in b for b in _created(fake)) and len(_created(fake)) == 1
 
 
-# ---------------- 매일 투표 필수 (poll.required, 2026-12-28) ----------------
+# ---------------- 매일 투표 필수 (poll.required: true) ----------------
 def _set_poll(db, cid, options, **cols):
     draft = json.loads(db.one("SELECT draft_json FROM content_posts WHERE id = ?", (cid,))["draft_json"])
     db.update("content_posts", {"id": cid}, {"draft_json": json.dumps({**draft, "poll": options}, ensure_ascii=False), **cols})
 
 
-def test_required_every_seed_every_day_is_text_with_poll(settings, db):
+def test_required_every_seed_every_day_is_text_with_poll(settings, db, required_poll):
     """어떤 주제든, 연속된 날이든 항상 TEXT + 투표."""
     from app.content.composer import write_content
 
@@ -281,7 +287,7 @@ def test_required_every_seed_every_day_is_text_with_poll(settings, db):
         _past_poll_day(db, day)
 
 
-def test_required_missing_poll_blocks_quality(settings, db):
+def test_required_missing_poll_blocks_quality(settings, db, required_poll):
     _, pkg = _make(settings, db, PostFormat.TEXT)
     pkg.draft.poll = []
     assert any(c.name == "투표 필수" for c in check_quality(settings, pkg).failures())
@@ -291,7 +297,7 @@ def test_required_missing_poll_blocks_quality(settings, db):
     (["찬성한다", "반대한다"], ["찬성한다", "반대한다"]),                                # 다시 쓴 초안의 선택지를 쓴다
     (["구조적 격차가 더 큰 원인이다", "성실함이 여전히 중요하다"], "default"),            # 또 길면 기본 선택지
 ])
-def test_required_bad_gemini_poll_is_rewritten_then_defaulted(settings, db, monkeypatch, second, expected):
+def test_required_bad_gemini_poll_is_rewritten_then_defaulted(settings, db, monkeypatch, second, expected, required_poll):
     import httpx
 
     from app.ai.gemini import GeminiClient
@@ -315,7 +321,7 @@ def test_required_bad_gemini_poll_is_rewritten_then_defaulted(settings, db, monk
     assert check_quality(settings, pkg).passed
 
 
-def test_required_api_rejection_uses_default_options(settings, db, fake, public_host, live):
+def test_required_api_rejection_uses_default_options(settings, db, fake, public_host, live, required_poll):
     cid, _ = _make(settings, db, PostFormat.TEXT)
     settings.raw["poll"]["option_max_bytes"] = 100  # 로컬 검사가 놓친 상황을 흉내
     _set_poll(db, cid, ["노동의 성실함을 지킨다", "자산 증식의 속도를 쫓는다"])
@@ -326,7 +332,7 @@ def test_required_api_rejection_uses_default_options(settings, db, fake, public_
     assert json.loads(db.one("SELECT draft_json FROM content_posts WHERE id = ?", (cid,))["draft_json"])["poll"] == default
 
 
-def test_required_never_posts_without_poll(settings, db, fake, public_host, live):
+def test_required_never_posts_without_poll(settings, db, fake, public_host, live, required_poll):
     """기본 선택지까지 API가 거부하면 투표 없는 글을 올리지 않고 실패로 남긴다."""
     cid, _ = _make(settings, db, PostFormat.TEXT)
     settings.raw["poll"]["option_max_bytes"] = 100
@@ -338,7 +344,7 @@ def test_required_never_posts_without_poll(settings, db, fake, public_host, live
 
 
 @pytest.mark.parametrize("stored", [[], ["성실함이 여전히 가장 중요하다", "구조적 격차가 더 큰 원인이다"]])
-def test_required_resume_fills_poll(settings, db, fake, public_host, live, monkeypatch, stored):
+def test_required_resume_fills_poll(settings, db, fake, public_host, live, monkeypatch, stored, required_poll):
     """투표 필수로 바꾸기 전에 만든 글을 이어받아도 투표를 붙여 게시한다."""
     from app.pipeline.daily import run_today
     from app.utils.timeutil import today_kst

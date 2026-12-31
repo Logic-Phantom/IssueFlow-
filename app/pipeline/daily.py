@@ -13,9 +13,12 @@ from typing import Any
 from app.ai.gemini import GeminiClient
 from app.config import Settings, env
 from app.content import poll as pollmod
+from app.content import story as storymod
 from app.content.composer import write_content
 from app.database.db import Database
+from app.design.layouts import TextOverflow
 from app.design.renderer import RenderError, render_package, render_slides
+from app.design.story import render_story
 from app.media_host.base import MediaHost, get_host
 from app.publish.oauth import TokenManager
 from app.publish.service import PublishResult, PublishService
@@ -26,10 +29,11 @@ from app.research.ecos import EcosClient
 from app.research.researcher import research
 from app.research.trends import TrendReport, fetch_trends
 from app.scheduler.scheduler import publish_window
-from app.schemas import ContentPackage, Draft, PostFormat, Report, Slide
+from app.schemas import Asset, ContentPackage, Draft, PostFormat, Report, Slide
 from app.schemas import PublishStatus as S
 from app.topics.selector import save_candidates, select_topic
 from app.utils.logger import get_logger
+from app.utils.text import text_fingerprint
 from app.utils.timeutil import iso, today_kst
 from app.video.builder import VideoError, build_video, check_spec, probe
 
@@ -84,13 +88,16 @@ def update_package(db: Database, pkg: ContentPackage) -> None:
     db.update("content_posts", {"id": pkg.content_id}, {
         "format": pkg.format.value, "layout": pkg.layout, "palette": pkg.palette, "text": pkg.text,
         "draft_json": pkg.draft.model_dump_json(), "slides_json": json.dumps([s.model_dump() for s in pkg.slides], ensure_ascii=False), "updated_at": iso()})
+    # 본문이 바뀌면(사진 글 → 투표 글) 중복 게시 확인용 지문도 맞춘다. 게시 여부가 불확실한 건은 예전 본문으로 찾아야 하므로 두고 간다
+    db.execute("UPDATE publish_queue SET text_fingerprint = ? WHERE content_id = ? AND status IN ('PENDING', 'READY', 'FAILED') "
+               "AND error_kind != 'UNCERTAIN'", (text_fingerprint(pkg.text), pkg.content_id))
 
 
 # ---------------------------------------------------------------- 단계
 def step_generate(settings: Settings, db: Database, run_date: str, gemini: GeminiClient | None, media_ok: bool,
                   offline_research: bool = False, ecos: EcosClient | None = None,
                   force_format: PostFormat | None = None, trends: TrendReport | None = None) -> tuple[int, ContentPackage]:
-    if trends is None and not offline_research and settings.get("trends.enabled", True):
+    if trends is None and not offline_research and not settings.story_mode and settings.get("trends.enabled", True):
         try:
             trends = fetch_trends(settings, run_date, db=db)
         except Exception as exc:  # 트렌드는 보조 재료: 실패해도 시드로 계속
@@ -115,6 +122,24 @@ def step_generate(settings: Settings, db: Database, run_date: str, gemini: Gemin
     return cid, pkg
 
 
+def _story_image(settings: Settings, pkg: ContentPackage, out_dir: Path) -> Asset:
+    """사연형 사진 글의 대화 캡처 1장."""
+    try:
+        asset = render_story(settings, pkg.draft.story, out_dir / "story.jpg", key=f"{pkg.run_date}:{pkg.draft.title}")
+    except TextOverflow as exc:
+        raise RenderError(f"대화 캡처: {exc}") from exc
+    pkg.layout, pkg.palette = f"story_{pkg.draft.story.kind}", asset.meta["surface"]
+    return asset
+
+
+def _to_text(settings: Settings, pkg: ContentPackage) -> None:
+    """사진을 못 올릴 때 글로 바꾼다. 사연형은 사진에 있던 대화를 본문으로 옮긴다."""
+    pkg.format, pkg.slides = PostFormat.TEXT, []
+    if pkg.draft.story:
+        pkg.text = storymod.threads_text(settings, pkg.draft, int(settings.get("threads.text_internal_limit", 450)))
+    pollmod.fill_required(settings, pkg.draft, pkg.format.value)
+
+
 def step_render(settings: Settings, db: Database, pkg: ContentPackage) -> list[str]:
     """형식별 자산 생성. 실패하면 한 단계 단순한 형식으로 대체한다 (VIDEO → CAROUSEL → TEXT)."""
     assert pkg.content_id
@@ -125,7 +150,10 @@ def step_render(settings: Settings, db: Database, pkg: ContentPackage) -> list[s
     job = db.insert("render_jobs", {"content_id": pkg.content_id, "kind": pkg.format.value, "status": "RUNNING", "started_at": iso()})
     try:
         if pkg.format in (PostFormat.IMAGE, PostFormat.CAROUSEL, PostFormat.VIDEO):
-            assets = render_package(settings, db, pkg, out_dir, issue_no)
+            if pkg.format == PostFormat.IMAGE and pkg.draft.story:
+                assets = [_story_image(settings, pkg, out_dir)]
+            else:
+                assets = render_package(settings, db, pkg, out_dir, issue_no)
             if pkg.format == PostFormat.VIDEO:
                 frames = render_slides(settings, pkg.slides, pkg.layout, pkg.palette, out_dir / "vertical",
                                        category=settings.category(pkg.category).get("name", pkg.category), issue_no=issue_no,
@@ -157,8 +185,8 @@ def step_render(settings: Settings, db: Database, pkg: ContentPackage) -> list[s
         db.update("render_jobs", {"id": job}, {"status": "FAILED", "finished_at": iso(), "detail": str(exc)[:500]})
         notes.append(f"렌더 실패 → TEXT: {exc}")
         db.execute("DELETE FROM content_assets WHERE content_id = ?", (pkg.content_id,))
-        pkg.format, pkg.slides, pkg.layout, pkg.palette = PostFormat.TEXT, [], "", ""
-        pollmod.fill_required(settings, pkg.draft, pkg.format.value)
+        pkg.layout = pkg.palette = ""
+        _to_text(settings, pkg)
     update_package(db, pkg)
     return notes
 
@@ -253,8 +281,8 @@ def run_today(settings: Settings, db: Database, *, live: bool, gemini: GeminiCli
             pkg.draft.poll = []
             update_package(db, pkg)
         if live and pkg.format != PostFormat.TEXT and not media_ok:
-            pkg.format, pkg.slides, pkg.layout = PostFormat.TEXT, [], ""
-            pollmod.fill_required(settings, pkg.draft, pkg.format.value)
+            pkg.layout = ""
+            _to_text(settings, pkg)
             update_package(db, pkg)
             summary.add("미디어 호스팅 불가 → TEXT로 전환")
     else:

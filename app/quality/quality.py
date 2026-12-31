@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.config import Settings
 from app.content import poll as pollmod
+from app.content import story as storymod
 from app.schemas import CheckResult, ContentPackage, PostFormat, Report
 from app.utils.text import bigrams, threads_length
 
@@ -55,7 +56,11 @@ def check_quality(settings: Settings, pkg: ContentPackage) -> Report:
         ok = bool(d.reversal)
     elif need == "facts":
         ok = any(f.verification == "verified" for f in d.facts)
-    checks.append(CheckResult(name=f"전개 유형 {pkg.structure} 요건", passed=ok, detail=str(need or "-")))
+    detail = str(need or "-")
+    if need == "story":
+        bad = storymod.problems(settings, d.story)
+        ok, detail = not bad, "; ".join(bad) or f"{d.story.kind} {len(d.story.lines)}줄"
+    checks.append(CheckResult(name=f"전개 유형 {pkg.structure} 요건", passed=ok, detail=detail))
 
     if pkg.format in (PostFormat.CAROUSEL, PostFormat.VIDEO):
         cmin, cmax = int(q.get("carousel_min", 4)), int(q.get("carousel_max", 7))

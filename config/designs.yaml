@@ -42,12 +42,14 @@ fonts:                  # 앞에서부터 찾고, 없으면 다음 후보 (모�
     - /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
   light:
     - assets/fonts/Pretendard-Light.otf
+    - ~/Library/Fonts/Pretendard-Light.otf
     - C:/Windows/Fonts/malgunsl.ttf
     - /usr/share/fonts/truetype/nanum/NanumGothicLight.ttf
     - C:/Windows/Fonts/malgun.ttf
     - /usr/share/fonts/truetype/nanum/NanumGothic.ttf
   serif:
     - assets/fonts/NotoSerifKR-Bold.otf
+    - /System/Library/Fonts/Supplemental/AppleMyungjo.ttf   # macOS
     - C:/Windows/Fonts/NotoSerifKR-VF.ttf
     - /usr/share/fonts/truetype/nanum/NanumMyeongjoBold.ttf
     - /usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc

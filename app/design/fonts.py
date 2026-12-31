@@ -22,7 +22,7 @@ def _candidates(kind: str) -> list[str]:
 @lru_cache(maxsize=16)
 def font_path(kind: str) -> str:
     for c in _candidates(kind):
-        p = Path(c)
+        p = Path(c).expanduser()
         if not p.is_absolute():
             p = ROOT / p
         if p.exists() and _has_hangul(str(p)):

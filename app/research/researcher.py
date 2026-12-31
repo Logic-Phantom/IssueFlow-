@@ -24,7 +24,7 @@ def series_for(settings: Settings, cand: TopicCandidate) -> list[dict[str, Any]]
     all_series = settings.get("research.ecos.series", []) or []
     wanted: list[str] = []
     if cand.seed_id:  # 시드는 사람이 관련 있다고 지정한 통계만 쓴다 (없으면 의견형)
-        seed = next((s for s in settings.seeds if s["id"] == cand.seed_id), {})
+        seed = settings.seed(cand.seed_id) or {}
         wanted = list(seed.get("fact_series", []) or [])
     else:
         wanted = [s["id"] for s in all_series if cand.category in (s.get("categories") or [])][:1]
