@@ -1,6 +1,6 @@
 """콘텐츠 작성 엔진.
 
-1) 전개 유형(A~G) 선택: 재료가 갖춰진 유형 중 최근에 덜 쓴 것
+1) 전개 유형(A~G) 선택: 재료가 갖춰진 유형 중 최근에 덜 쓴 것. 사연형(content.style: story)은 항상 H
 2) 초안(Draft) 작성: Gemini(무료 한도 안) → 실패하면 오프라인(시드 문장 그대로)
 3) 게시 형식 선택: TEXT/IMAGE/CAROUSEL/VIDEO 목표 비중 × 최근 부족분, 미디어 호스팅 불가면 TEXT
 4) 본문·카드 조립: 형식별 Threads 본문과 카드 구성(cover → … → question)
@@ -18,6 +18,7 @@ from app.ai.gemini import GeminiClient, GeminiError
 from app.ai.usage import QuotaExceeded
 from app.config import Settings
 from app.content import poll as pollmod
+from app.content import story as storymod
 from app.database.db import Database
 from app.schemas import ContentPackage, Contrast, Draft, Fact, PostFormat, Slide, TopicCandidate
 from app.utils.logger import get_logger
@@ -33,6 +34,7 @@ STRUCTURE_HINTS = {
     "E": "당연하다고 생각했던 상식을 뒤집는 질문을 던진다",
     "F": "검증된 통계 한 가지를 보여주고 그 의미를 해석한다",
     "G": "A와 B 선택지의 장점과 각각의 대가를 보여준다",
+    "H": "지어낸 대화 캡처 한 장으로 상황을 보여주고, 어느 편인지 고르게 한다",
 }
 
 
@@ -41,7 +43,7 @@ class WriterError(RuntimeError):
 
 
 def _seed(settings: Settings, seed_id: str | None) -> dict[str, Any] | None:
-    return next((s for s in settings.seeds if s["id"] == seed_id), None) if seed_id else None
+    return settings.seed(seed_id)
 
 
 def _h(*parts: str) -> int:
@@ -51,8 +53,12 @@ def _h(*parts: str) -> int:
 # ---------------- 전개 유형 ----------------
 def available_structures(settings: Settings, draft_like: dict[str, Any], facts: list[Fact]) -> list[str]:
     out = []
+    if draft_like.get("story"):  # 대화 캡처가 있으면 사연형으로만 쓴다
+        return ["H"]
     for key, conf in (settings.get("structures", {}) or {}).items():
         need = (conf or {}).get("needs")
+        if need == "story":
+            continue
         c = draft_like.get("contrast") or {}
         if need == "contrast" and not all(c.get(k) for k in ("left_label", "left", "right_label", "right")):
             continue
@@ -86,7 +92,7 @@ def offline_draft(settings: Settings, cand: TopicCandidate, facts: list[Fact]) -
         question=seed["question"], keywords=list(seed.get("keywords", [])),
         contrast=Contrast(**seed["contrast"]) if seed.get("contrast") else None,
         scene=list(seed.get("scene", []) or []), reversal=seed.get("reversal", "") or "", facts=facts,
-        poll=pollmod.clean(settings, seed.get("poll")),
+        poll=pollmod.clean(settings, seed.get("poll")), story=storymod.parse(seed.get("story")),
     )
 
 
@@ -94,7 +100,7 @@ def gemini_draft(settings: Settings, gemini: GeminiClient, cand: TopicCandidate,
                  feedback: str = "") -> Draft:
     conf = settings.get("structures", {}).get(structure, {})
     facts_txt = "\n".join(f"- {f.claim} (출처: {f.source}, 기준: {f.data_period})" for f in facts) or "- 없음 (숫자를 쓰지 말 것)"
-    prompt = settings.prompts["write_post"].format(
+    prompt = settings.prompts["write_story" if structure == "H" else "write_post"].format(
         title=cand.title, category_name=settings.category(cand.category).get("name", cand.category),
         angle=cand.angle or cand.topic, structure_name=conf.get("name", structure),
         structure_hint=STRUCTURE_HINTS.get(structure, ""), facts=facts_txt)
@@ -114,6 +120,7 @@ def gemini_draft(settings: Settings, gemini: GeminiClient, cand: TopicCandidate,
             scene=[str(x).strip() for x in (data.get("scene") or []) if str(x).strip()][:3],
             reversal=str(data.get("reversal") or "").strip(), facts=facts,
             poll=pollmod.clean(settings, data.get("poll")),  # 규칙에 안 맞으면 투표 없이 게시
+            story=storymod.parse(data.get("story")) if structure == "H" else None,
         )
     except (KeyError, ValidationError, TypeError) as exc:
         raise WriterError(f"Gemini 초안 형식 오류: {exc}") from exc
@@ -182,6 +189,8 @@ def compose_text(d: Draft, structure: str, limit: int) -> str:
 def build_slides(d: Draft, structure: str, fmt: PostFormat) -> list[Slide]:
     if fmt == PostFormat.TEXT:
         return []
+    if fmt == PostFormat.IMAGE and structure == "H" and d.story:
+        return [Slide(role="story", title=d.title, body=storymod.transcript(d.story))]  # 그림은 design/story.py가 그린다
     if fmt == PostFormat.IMAGE:
         return [Slide(role="cover", title=d.title, emphasis=d.claim, body=d.core, source_note=d.question)]
     c = d.contrast
@@ -228,11 +237,14 @@ def write_content(settings: Settings, db: Database, cand: TopicCandidate, facts:
     # 전개 유형은 재료 기준으로 고른다 (Gemini 초안은 contrast·scene·reversal을 모두 채우도록 요청)
     material = seed if seed else {"contrast": {"left_label": "x", "left": "x", "right_label": "x", "right": "x"},
                                    "scene": ["x", "x"], "reversal": "x"}
+    if not seed and settings.story_mode:
+        material = {"story": True}
     structure = choose_structure(db, available_structures(settings, material, facts), run_date)
 
     draft: Draft | None = None
     writer = "offline"
-    if gemini is not None and gemini.available:
+    reviewed = bool(seed.get("story")) and not settings.get("story.rewrite_seeds", False)  # 검토한 사연은 그대로 쓴다
+    if gemini is not None and gemini.available and not reviewed:
         try:
             draft = gemini_draft(settings, gemini, cand, structure, facts)
             writer = "gemini"
@@ -242,11 +254,12 @@ def write_content(settings: Settings, db: Database, cand: TopicCandidate, facts:
     if draft is None:
         draft = offline_draft(settings, cand, facts)
     # Gemini 초안에 필요한 재료가 빠졌으면 전개 유형을 다시 고른다
-    opts = available_structures(settings, draft.model_dump(), facts)
+    opts = ["H"] if structure == "H" else available_structures(settings, draft.model_dump(), facts)
     if structure not in opts:
         notes.append(f"전개 유형 {structure} 재료 부족 → 재선택")
         structure = choose_structure(db, opts, run_date)
 
+    no_cards = {"CAROUSEL", "VIDEO"} if structure == "H" else set()  # 사연형은 캡처 한 장이 전부다
     if force_format is not None:
         fmt, why = force_format, "지정 형식"
         if fmt != PostFormat.TEXT and not media_ok and settings.get("formats.fallback_to_text_when_no_host", True):
@@ -255,26 +268,31 @@ def write_content(settings: Settings, db: Database, cand: TopicCandidate, facts:
     elif settings.get("poll.enabled", False):
         # poll.required면 매일 TEXT+투표, 아니면 논쟁이 붙을 만한 날만 TEXT+투표하고 나머지 날은 카드형
         poll_day, pwhy = pollmod.decide_poll_day(settings, db, run_date, draft.poll, cand.discussion,
-                                                 bool(draft.contrast and draft.contrast.filled()), structure)
+                                                 bool(draft.story or (draft.contrast and draft.contrast.filled())), structure)
         notes.append(pwhy)
         if poll_day:
             fmt, why = PostFormat.TEXT, "투표일"
         else:
             skip = {"TEXT"} if settings.get("poll.day.text_only_on_poll_days", True) else set()
-            fmt, why = choose_format(settings, db, run_date, media_ok, exclude=skip)
+            fmt, why = choose_format(settings, db, run_date, media_ok, exclude=skip | no_cards)
     else:
         poll_day = False
-        fmt, why = choose_format(settings, db, run_date, media_ok)
+        fmt, why = choose_format(settings, db, run_date, media_ok, exclude=no_cards)
     notes.append(f"형식 {fmt.value}: {why}")
 
     if not poll_day:
         draft.poll = []  # 투표일이 아니면 선택지를 남기지 않는다 (나중에 TEXT로 바뀌어도 투표가 붙지 않게)
     limit = int(settings.get("threads.text_internal_limit", 450))
 
+    def body(d: Draft) -> str:
+        if structure != "H" or d.story is None:
+            return compose_text(d, structure, limit)
+        return storymod.threads_text(settings, d, limit) if fmt == PostFormat.TEXT else storymod.image_text(d, limit)
+
     def package(d: Draft, w: str) -> ContentPackage:
         return ContentPackage(
             run_date=run_date, category=cand.category, topic=cand.topic, structure=structure, format=fmt, draft=d,
-            text=compose_text(d, structure, limit), slides=build_slides(d, structure, fmt),
+            text=body(d), slides=build_slides(d, structure, fmt),
             topic_tag=topic_tag_for(settings, cand.category), made_with_ai=made_with_ai_flag(settings, w),
             writer=w, notes=notes,
         )

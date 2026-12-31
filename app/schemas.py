@@ -71,6 +71,26 @@ class Fact(BaseModel):
     series_id: str = ""
 
 
+class StoryLine(BaseModel):
+    """대화 캡처 화면의 한 줄. time은 화면 장식이라 사실 수치로 보지 않는다."""
+
+    who: str = "other"  # me | other
+    text: str = ""
+    time: str = ""
+    sender: str = ""    # 알림 화면에서 보낸 사람 (관계 호칭)
+    typing: bool = False  # 입력 중 표시(…)
+
+
+class Story(BaseModel):
+    """사연형 콘텐츠의 대화 캡처 (지어낸 상황). 사진 글에서는 이미지로 그리고, 투표 글에서는 글로 옮긴다."""
+
+    kind: str  # chat | message | lockscreen | search
+    name: str = ""
+    clock: str = ""
+    lines: list[StoryLine] = Field(default_factory=list)
+    searches: list[str] = Field(default_factory=list)
+
+
 class Draft(BaseModel):
     """콘텐츠 본문 구성요소. 형식(TEXT/IMAGE/CAROUSEL/VIDEO)과 무관한 원재료."""
 
@@ -88,6 +108,7 @@ class Draft(BaseModel):
     reversal: str = ""
     facts: list[Fact] = Field(default_factory=list)
     poll: list[str] = Field(default_factory=list)  # Threads 투표 선택지 (TEXT 게시물에만 붙는다)
+    story: Story | None = None  # content.style: story 일 때 대화 캡처
 
 
 class Slide(BaseModel):
@@ -107,7 +128,7 @@ class ContentPackage(BaseModel):
     run_date: str
     category: str
     topic: str
-    structure: str  # A~G
+    structure: str  # A~H
     format: PostFormat
     draft: Draft
     text: str  # Threads 게시 본문

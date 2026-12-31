@@ -2,8 +2,9 @@
 
 > 누구나 당연하다고 생각했던 현실에 질문을 던진다.
 
-군대·결혼·남녀·세대·직장·가족·빈부격차 등 **편이 갈리는 논쟁 주제**를 **매일 07:00(KST) 1개** 골라 **투표와 함께** 올린다.
-(2026-12-28부터 `poll.required: true` → 모든 글이 텍스트+투표. 아래 카드·영상 형식은 이 값을 `false`로 바꾸면 다시 쓴다.)
+연애·결혼·친구·가족·직장에서 **답이 갈리는 상황**을 대화 캡처 한 장면으로 만들어 **매일 07:00(KST) 1개** 올린다. **대화 캡처 사진 글**과 **투표 글**을 섞는다 (사연형, 2027-01-01부터 `content.style: story`).
+예전 논설형(군대·결혼·세대 등 사회 이슈)은 `content.style: essay`로 되돌릴 수 있다.
+(2027-01-01부터 `poll.required: false` → 투표 글은 7일에 최대 3번, 나머지 날은 사진 글. `true`로 바꾸면 매일 투표 글만 나간다. 카드뉴스·영상은 논설형에서만 쓴다.)
 **텍스트·단일 이미지·카드뉴스(캐러셀)·세로 영상**으로 만들고, 품질·정책 검사를 통과한 것만 **Threads 공식 API**로 게시한다.
 GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. 유료 API는 쓰지 않는다 (비용 0원).
 
@@ -13,10 +14,11 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 
 ---
 
-## 1. 현재 상태 (2026-12-29)
+## 1. 현재 상태 (2027-01-01)
 
 | 영역 | 내용 | 상태 |
 |---|---|---|
+| 사연형 콘텐츠 | `content.style: story`. 시드 26개(`config/story_bank.yaml`) + Gemini 사연 제안. 화면 4종(노란 말풍선·파란 말풍선·잠금화면 알림·최근 검색어). 투표 글은 대화를 글로 옮기고, 사진 글은 대화 캡처 이미지 1장. 지어낸 대화 표시 "각색한 이야기" 필수. 아래 트렌드·카드뉴스 행은 `essay`일 때의 동작이다 | PASS (모의 테스트·CLI dry-run) / 실제 게시·실제 Gemini 사연 작성 **NOT_TESTED** |
 | 주제 자동 선정 | **사회 이슈 트렌드 우선**: 카테고리별 검색어로 Google 뉴스 RSS(무료·키 없음) 최근 3일 기사 제목 수집 → 연예·정치 인물·범죄 기사 제외 → 갈등 신호(논란·찬반·형평성…) × 카테고리 가중치 상위 2개 카테고리의 제목을 Gemini에 넘겨 **편이 갈리는** 질문형 주제 생성(인물·사건 단정·기사 숫자 금지). 토론성이 낮은 주제(시드 0.9, Gemini 0.8 미만)는 다른 후보가 없을 때만 사용 → 중복·정책 감점 후 트렌드 주제 우선. Gemini가 없으면 갈등 상위 카테고리의 시드에 가산점. 시드는 최근 20개 안에서만 재사용 금지(고갈 방지) | 트렌드 수집 PASS (실제 RSS, 12-04: 빈부격차 갈등 신호 11·직장 6) / 트렌드→Gemini 주제 **PASS (로컬 실호출)** — GitHub Secret 등록(12-04), Actions 실행은 12-05 07:00 첫 확인 (NOT_TESTED) |
 | 자료 조사 | 한국은행 ECOS 공식 API (기준금리·소비자물가 전년동월비). 출처·URL·기준 시점·조회 시각·계산 근거 저장. 실패하면 숫자 없는 의견형 | PASS — **실제 ECOS 조회 성공** (소비자물가 2026년 10월 기준 전년비 2.8%, 기준금리 2026년 10월 연 3.00%) |
 | 콘텐츠 작성 | 전개 유형 A~G(현실 직격·이중잣대·비교·상황극·반전·통계·선택)를 재료에 맞춰 순환. Gemini 실패·한도 초과 시 오프라인 작성기 | PASS (오프라인) / Gemini 실호출 PASS (2026-12-28 로컬, 무료 모델 `gemini-3.8-flash` → `gemini-3.5-flash-lite`) |
@@ -24,14 +26,14 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 디자인 | 미니멀 에디토리얼 레이아웃 8종 × 팔레트 6종. 최근 3개 레이아웃 회피, 카드마다 다른 배경, 텍스트 넘침 = 렌더 실패(다른 레이아웃으로 재시도 → 그래도 넘치면 TEXT로 대체), PNG+JPG, 1080×1350 | PASS |
 | 영상 | 카드 → 1080×1920 · H.264 yuv420p · 30fps · AAC(무음) · faststart · 4초/장 + 0.6초 디졸브. ffmpeg로 규격 자동 검사, 실패 시 캐러셀로 대체 | PASS (로컬 9초) |
 | Threads 게시 | TEXT·IMAGE·CAROUSEL(자식 → 처리 확인 → 부모)·VIDEO, topic_tag, is_made_with_ai(캐러셀은 부모만), 게시 후 ID 조회 확인 | **4개 형식 모두 실제 게시 PASS** — CAROUSEL·TEXT·IMAGE(12-01), VIDEO(12-02) / 13장 |
-| Threads 투표 | **매일 투표 필수**(`poll.required: true`, 2026-12-28): 모든 글이 TEXT+투표. 선택지를 못 쓰면 다시 쓰기 → 기본 선택지, 기본 선택지까지 API가 거부하면 투표 없이 올리지 않고 실패. `false`면 예전 방식인 투표일/카드형 날 구분: 논쟁이 붙을 만한 날(토론 점수 ≥ 0.75, 연속 금지, 7일 최대 3회)만 TEXT+투표, 나머지 날은 카드형(IMAGE·CAROUSEL·VIDEO). 30일 모의 실행에서 약 1/3이 투표일. TEXT 게시물에 마지막 질문과 짝을 이루는 투표(`poll_attachment`, 선택지 2~4개·각 **UTF-8 25바이트 이하 = 한글 약 8자**) 첨부. 시드 45개 모두 선택지 보유. 선택지도 품질·정책 검사 대상. 결과는 **공개 후속 글 없이** 암호화 DB(`poll_results`)에만 저장 | PASS (모의 테스트·CLI dry-run 페이로드, 길이 기준은 2026-12-07 실제 API 컨테이너 생성으로 확인) / **실제 투표 게시 PASS** (12-28 media `18252761890313988`, 선택지 4개, 게시 직후 투표 결과 조회 확인) |
+| Threads 투표 | **투표 글과 사진 글을 섞음**(`poll.required: false`, 2027-01-01): 논쟁이 붙을 만한 날(토론 점수 ≥ 0.75, 연속 금지, 7일 최대 3회)만 TEXT+투표, 나머지 날은 사진 글(사연형은 IMAGE, 논설형은 IMAGE·CAROUSEL·VIDEO). `true`면 매일 TEXT+투표: 선택지를 못 쓰면 다시 쓰기 → 기본 선택지, 기본 선택지까지 API가 거부하면 투표 없이 올리지 않고 실패. TEXT 게시물에 마지막 질문과 짝을 이루는 투표(`poll_attachment`, 선택지 2~4개·각 **UTF-8 25바이트 이하 = 한글 약 8자**) 첨부. 시드 45개 모두 선택지 보유. 선택지도 품질·정책 검사 대상. 결과는 **공개 후속 글 없이** 암호화 DB(`poll_results`)에만 저장 | PASS (모의 테스트·CLI dry-run 페이로드, 길이 기준은 2026-12-07 실제 API 컨테이너 생성으로 확인) / **실제 투표 게시 PASS** (12-28 media `18252761890313988`, 선택지 4개, 게시 직후 투표 결과 조회 확인) |
 | 중복 게시 방지 | 상태 머신 8단계, 타임아웃 시 재전송 대신 컨테이너 상태·최근 게시물 조회, DB 유실 시에도 Threads 최근 게시물 본문 지문으로 차단, 하루 1개 | PASS (모의: 타임아웃·5xx·중단 재시작·DB 유실·3회 실행) |
 | OAuth·토큰 | 인증 URL → 코드 → 단기 → 장기(60일) → 7일마다 자동 갱신, 갱신 토큰 암호화 보관, 만료 감지·경고 | **실제 연결 PASS** (Meta 앱 IssueFlow, @lim_loni, 장기 토큰 만료 2027-01-30, Actions `auth status` valid) / 자동 갱신 NOT_TESTED (발급 24시간 이후 첫 실행) |
 | 미디어 호스팅 | GitHub Pages(기본, 무료) / Cloudflare R2(선택) / local(dry-run). 덮어쓰기 금지, 무료 한도 초과 시 중단, 공개 URL 열림 확인 후 게시, 보관 14일 | **PASS** — Pages 활성화(https://logic-phantom.github.io/IssueFlow-/), 카드 7장 업로드 후 Threads가 가져감 |
 | 성과 분석 | 24h·72h·7일·누적 스냅샷, 계정 팔로워·클릭·조회, 미지원 지표 NULL, 표본 부족 판단 보류, 카테고리 가중치 ±20% 자동 조정(표본 8개 이상) | **실제 Insights 수집 PASS** (게시물 3개 누적 스냅샷·계정 지표, 오류 0) / 24h·72h 스냅샷은 시점 도래 후 확인 |
 | 대시보드 | `python -m app.main dashboard` → 오늘 콘텐츠·다음 게시·인증·사용량·검수·카드 넘기기·영상·성과·실행 버튼 | PASS (크롬에서 화면 확인) |
 | 자동 실행 | GitHub Actions `daily`(07:00 KST + 12:40·19:40 재시도), `insights`(09:10), `ci` + 07:00 정시 시작(`morning-dispatch`, MorningBrief 저장소) | PASS — `ci`·`daily`(dry-run·publish-now·test-post)·`insights` 모두 GitHub 서버에서 성공, 실행 간 암호화 DB 이어 쓰기 확인 / 07:00 정시 실행 PASS (2026-12-29 07:00:07 시작, 07:01:23 게시) |
-| 테스트 | `python -m pytest -q` | **253 passed** (로컬 Windows, 2026-12-29) |
+| 테스트 | `python -m pytest -q` | **281 passed** (로컬 macOS, 2027-01-01) |
 
 ---
 
@@ -50,12 +52,12 @@ GitHub Actions에서 돌아가므로 **PC가 꺼져 있어도** 동작한다. �
 | 7 | 통계 조사 | **ECOS 공식 API만** 숫자 출처로 인정, 검증된 사실 문자열에 없는 숫자는 정책 검사에서 차단, 사실 문장은 통계형(F)에서만 본문에 | LLM이 숫자를 지어내는 것을 코드로 막는다. 맥락 없는 숫자 나열도 막는다 |
 | 8 | 매일 Gemini 생성 | **뉴스 트렌드 → Gemini 주제**(같은 결, 갈등 신호 큰 카테고리) 우선 + 사람이 검토한 **시드 은행**은 예비, Gemini 실패 시 시드로 계속 | 무료 RPD(실측 20회)가 작다. 키가 없어도 매일 게시가 끊기지 않는다 (FactBokAI 3.0의 "승인된 재료" 원칙) |
 | 9 | 디자인 | "AI 포스터 느낌" 금지: 그라데이션·글로우 없음, 여백·타이포그래피 중심, 노란 강조 1색, 작은 메타 라벨·페이지 번호·가는 선, 형광펜 강조, 아주 약한 종이 질감 | 사용자 요청 (자연스럽고 트렌디한 미니멀) |
-| 10 | 게시 형식 | **매일 TEXT+투표** (`poll.required`, 2026-12-28 사용자 결정). `false`일 때: 투표일이면 TEXT+투표, 아니면 카드형 비중(IMAGE 25·CAROUSEL 35·VIDEO 10) × 최근 부족분 (TEXT 비중 30은 투표가 꺼졌을 때만 쓰임), 공개 호스팅이 없으면 자동 TEXT, 렌더·영상 실패 시 한 단계 단순 형식으로 대체 | 이미지 호스팅 문제로 하루 게시가 통째로 빠지지 않게 |
+| 10 | 게시 형식 | **투표 글과 사진 글을 섞음** (`poll.required: false`, 2027-01-01 사용자 결정). 투표일이면 TEXT+투표, 아니면 사연형은 IMAGE, 논설형은 카드형 비중(IMAGE 25·CAROUSEL 35·VIDEO 10) × 최근 부족분 (TEXT 비중 30은 투표가 꺼졌을 때만 쓰임), 공개 호스팅이 없으면 자동 TEXT, 렌더·영상 실패 시 한 단계 단순 형식으로 대체 | 이미지 호스팅 문제로 하루 게시가 통째로 빠지지 않게 |
 | 11 | 주제 태그 | 카테고리별 `topic_tag`(군대·결혼·연애·세대·빈부격차·경제·직장·육아·소비) | 2025-07 추가된 공식 파라미터. 주제 피드 노출 |
 | 12 | 동시 실행 | daily·insights가 **같은 concurrency 그룹** | 둘 다 같은 암호화 DB를 쓰므로 병합 불가능한 충돌을 원천 차단 (FactBokAI는 파일을 나눠 해결) |
 | 13 | 성과 개선 | 카테고리 가중치 자동 조정은 ±20% 상한, 표본 8개 미만이면 보류, 정책 경고가 있던 게시물은 계산 제외 | 조회수만 높은 위험 콘텐츠를 확대하지 않는다 |
 | 14 | — | `REVIEW_REQUIRED`면 종료 코드 3으로 Actions가 실패 표시 → 알림 | 사람이 볼 일이 생기면 바로 안다 |
-| 15 | — | **Threads 투표 첨부 (TEXT 전용)**, 2026-12-28부터 매일 필수, 결과 후속 글은 만들지 않음 | 토론형 주제와 잘 맞는다. 결과는 투표한 사람이 Threads에서 실시간으로 보게 두고(사용자 결정 2026-12-04), 공개 게시는 하지 않는다 |
+| 15 | — | **Threads 투표 첨부 (TEXT 전용)**, 2026-12-28 매일 필수 → 2027-01-01부터 사진 글과 섞음, 결과 후속 글은 만들지 않음 | 토론형 주제와 잘 맞는다. 결과는 투표한 사람이 Threads에서 실시간으로 보게 두고(사용자 결정 2026-12-04), 공개 게시는 하지 않는다 |
 
 투표 공식 문서 확인(2026-12-04, `docs/threads/create-posts/polls`): 컨테이너 생성 시 `poll_attachment={"option_a","option_b","option_c"?,"option_d"?}`, **텍스트 전용 게시물에만**, 선택지 2~4개·각 1~25자(**실제로는 UTF-8 바이트 기준**, 2026-12-07 실측), 권한 `threads_basic`·`threads_content_publish`(추가 권한 없음). 결과는 `GET /{media-id}?fields=poll_attachment{option_a..d, option_*_votes_percentage, total_votes, expiration_timestamp}`. 투표 기간을 정하는 파라미터와 결과 공개 범위 옵션은 문서에 없다 (Threads 앱 기본 동작을 따른다).
 
@@ -92,8 +94,8 @@ app/
   ai/                  gemini.py(무료 한도·429 차단) usage.py(provider_usage 원장)
   topics/              selector.py (후보·점수·중복·연속 카테고리)
   research/            ecos.py researcher.py trends.py (뉴스 RSS 트렌드·갈등 신호)
-  content/             composer.py (전개 유형·형식·본문·카드) poll.py (투표 선택지 검사·poll_attachment·결과 파싱)
-  design/              layouts.py(8종) renderer.py fonts.py
+  content/             composer.py (전개 유형·형식·본문·카드) story.py (사연형 대화 검사·글 조립) poll.py (투표 선택지 검사·poll_attachment·결과 파싱)
+  design/              layouts.py(8종) renderer.py story.py(대화 캡처 이미지) fonts.py
   video/               builder.py (ffmpeg·규격 검사)
   quality/             quality.py policy.py
   publish/             base.py(오류 분류) threads.py(API) oauth.py(토큰) service.py(상태 머신)
@@ -103,7 +105,7 @@ app/
   database/            db.py(18+2 테이블·마이그레이션) state.py(암호화 저장·복원)
   dashboard/           server.py (FastAPI, 127.0.0.1)
   pipeline/            daily.py (today 오케스트레이션)
-config/  settings.yaml categories.yaml topic_bank.yaml prompts.yaml designs.yaml policy.yaml
+config/  settings.yaml categories.yaml topic_bank.yaml story_bank.yaml(사연형 분류·시드) prompts.yaml designs.yaml policy.yaml
 scripts/ state_commit.sh dispatch_daily.py
 .github/workflows/  ci.yml daily.yml insights.yml
 ```
@@ -124,7 +126,7 @@ setup_windows.bat
 ```powershell
 python -m venv .venv; .venv\Scripts\activate; pip install -r requirements.txt; python -m app.main init; python -m app.main doctor
 ```
-- 한글 폰트: Windows는 맑은 고딕·Noto Serif KR을 자동으로 찾는다. Ubuntu(Actions)는 `fonts-nanum`. `assets/fonts/`에 Pretendard(OFL)를 넣으면 우선 사용한다.
+- 한글 폰트: `assets/fonts/`의 Pretendard(OFL)를 먼저 쓴다 → Windows·macOS·Actions에서 같은 모양. 없으면 Windows는 맑은 고딕·Noto Serif KR을 자동으로 찾는다. Ubuntu(Actions)는 `fonts-nanum`.
 - FFmpeg: `imageio-ffmpeg`에 포함 (별도 설치 불필요).
 
 ## 5. 명령어
@@ -210,7 +212,23 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 색: 검정 `#151515` · 흰색 · 노랑 `#F4C542` · 회색 `#A0A0A0` + 종이색·돌색. 강조는 노란 형광펜(밝은 배경) 또는 노란 글자(어두운 배경).
 카드 구성: 표지 → 문제(또는 장면) → 숫자(검증된 사실이 있을 때만, 출처·기준 시점 표기) → 두 시선 → 핵심 → 그래서 → 질문.
 
+### 사연형 (`content.style: story`)
+
+Threads API는 투표를 텍스트 글에만 허용한다([공식 문서](https://developers.facebook.com/docs/threads/create-posts/polls), 2027-01-01 다시 확인). **사진과 투표를 한 글에 같이 올릴 수 없어서** 둘 중 하나로 나간다.
+
+| `poll.required` | 나가는 글 |
+|---|---|
+| `true` | 매일 글+투표. 대화를 글로 옮겨 넣는다. 사진 없음 |
+| `false` (지금) | 글+투표와 대화 캡처 사진+글을 섞는다. 투표는 연속으로 나오지 않고 7일에 최대 3회 (`poll.day`) |
+
+- 사진은 Pillow로 그린다(생성형 이미지 아님, 비용 0원). 휴대폰을 책상에 놓고 찍은 듯한 모양이고, 특정 앱의 로고나 이름은 넣지 않는다.
+- 시드가 뽑히면 문장을 그대로 쓴다. Gemini가 있으면 새 사연 주제를 하루 4개 제안받아 시드와 점수로 겨룬다 (`story.gemini_ideas`).
+- 시드 추가: `config/story_bank.yaml`. 대화 문장은 반드시 따옴표로 감싼다(`?`가 YAML 문법으로 읽힌다).
+- 사진 글 미리 보기: `python -m app.main generate --format IMAGE` → `render` → `preview`
+
 ## 9. 콘텐츠 안전
+- 사연형: 지어낸 대화임을 알리는 "각색한 이야기"가 사진과 투표 글 본문에 붙는다. 없으면 정책 검사에서 막힌다. 사진 속 대화도 같은 정책 검사를 받는다.
+- 사연형의 편은 처지와 가치관으로 가른다. 성별·세대 같은 집단을 편으로 나누는 주제는 넣지 않는다.
 - 집단(성별·세대·혼인 여부·계층) 자체를 공격하는 표현은 차단, 이슈에 대한 강한 비판은 허용.
 - 숫자는 ECOS에서 받은 검증된 사실 문자열에 있는 것만. "가정·예를 들어" 문장의 숫자는 가정으로 허용.
 - 자동 답글·자동 팔로우·좋아요 기능은 없다. 댓글·공유 강요 문구는 차단.
@@ -442,3 +460,13 @@ python scripts/dispatch_daily.py --repo Logic-Phantom/IssueFlow-
 - 수정: `daily.yml` — 받은 `.deb`를 Actions 캐시에 보관하고, 있으면 미러에 접속하지 않는다. 보관본이 깨졌으면 예전처럼 미러에서 설치한다.
 - 검증: 설치 스크립트를 가짜 명령으로 세 경우(첫 실행·보관본 있음·보관본 깨짐) 확인, `python -m pytest -q` **253 passed**. 실제 Actions 실행 **PASS** (12-29 dry-run 2회: 두 번째 실행은 캐시에서 설치했고 전체 45초).
 - 오늘 자동 게시 **PASS**: 07:00:07에 `morning-dispatch`가 시작해 07:01:23에 투표 글을 올림([게시물](https://www.threads.com/@issue.plow/post/DhghsKHGnAH)).
+
+### 2027-01-01 — 사연형으로 주제 변경 (대화 캡처 + 투표)
+- 사용자 요청: 인스타에서 반응이 큰 대화 캡처형 게시물처럼, 사람들이 바로 편을 고르고 싶어지는 주제로 바꾼다. 올리는 곳은 그대로 Threads다.
+- 추가: `config/story_bank.yaml`(분류 6개·시드 26개), `app/content/story.py`, `app/design/story.py`, 전개 유형 H, 프롬프트 `story_topics`·`write_story`.
+- 바뀐 기본값: `content.style: story`, `poll.required: false`(사용자 결정). 투표 글과 대화 캡처 사진 글이 섞여 나간다. 투표는 이틀 연속 나오지 않고 7일에 최대 3회.
+- 바뀐 테스트: 매일 투표 필수 테스트 8개는 `poll.required: true`를 직접 켜고 돌린다.
+- 정책 검사는 약하게 하지 않았다. "지어낸 대화 표시" 검사를 더했고, 사진 속 대화도 검사 대상에 넣었다. 대화 속 숫자는 지금처럼 막고, 화면 장식인 시각만 뺐다.
+- 사진을 못 올려 글로 바뀌면 사진에 있던 대화를 본문으로 옮기고, 중복 게시 확인용 지문도 함께 고친다.
+- 폰트: Pretendard Regular·Bold를 `assets/fonts/`에 넣었다. macOS에서 폰트가 없어 실패하던 테스트 24개가 통과한다. **논설형 카드뉴스의 글꼴도 나눔고딕·맑은 고딕에서 Pretendard로 바뀐다.**
+- 검증: `python -m pytest -q` **281 passed** (28개 추가, 파일별로 나눠 실행). 나흘 연속 `today` dry-run에서 투표 글 → 사진 글 → 투표 글 → 사진 글 순서로 **PASS**. 실제 Threads 게시와 실제 Gemini 호출은 **NOT_TESTED** (로컬에 키 없음).

@@ -194,8 +194,8 @@ def cmd_topic(a) -> int:
     from app.topics.selector import category_weights, select_topic
 
     s, db = get_settings(), _db()
-    trends = fetch_trends(s, today_kst(), db=db)
-    for t in trends.ranked(int(s.get("trends.min_headlines", 3)), category_weights(s)):
+    trends = None if s.story_mode else fetch_trends(s, today_kst(), db=db)  # 사연형은 뉴스를 보지 않는다
+    for t in trends.ranked(int(s.get("trends.min_headlines", 3)), category_weights(s)) if trends else []:
         print(f"  트렌드 [{t.category}] 기사 {len(t.headlines)} · 갈등 신호 {t.division} · {', '.join(t.hot_terms)}")
     chosen, scored = select_topic(s, db, today_kst(), _gemini(db) if a.gemini else None, trends=trends)
     for c in scored[: a.n]:

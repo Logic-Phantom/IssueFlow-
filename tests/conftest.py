@@ -38,8 +38,15 @@ def settings():
     s.raw["threads"]["status_poll_interval"] = 0
     s.raw["threads"]["status_poll_max_seconds"] = 1
     s.raw["schedule"]["retry"]["delay_minutes"] = [0, 0]
+    s.raw["content"]["style"] = "essay"  # 기존 테스트는 논설형 기준. 사연형은 story_settings를 쓴다 (test_story.py)
     s.raw["trends"]["enabled"] = False  # 테스트는 실제 뉴스 RSS를 부르지 않는다 (트렌드 테스트는 가짜 RSS로 켠다)
     return s
+
+
+@pytest.fixture
+def story_settings(settings):
+    settings.raw["content"]["style"] = "story"
+    return settings
 
 
 @pytest.fixture

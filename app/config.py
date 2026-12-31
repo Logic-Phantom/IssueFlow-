@@ -56,6 +56,8 @@ class Settings:
     data_dir: Path = field(default=Path("data"))
     output_dir: Path = field(default=Path("output"))
     reports_dir: Path = field(default=Path("reports"))
+    story_categories: dict[str, Any] = field(default_factory=dict)
+    story_seeds: list[dict[str, Any]] = field(default_factory=list)
 
     # --- 편의 접근자 ---
     def get(self, dotted: str, default: Any = None) -> Any:
@@ -74,6 +76,23 @@ class Settings:
     def publishing_enabled(self) -> bool:
         return _truthy(os.environ.get("THREADS_PUBLISH_ENABLED"), bool(self.get("threads.publishing_enabled", False)))
 
+    # --- 콘텐츠 방식 (content.style) ---
+    @property
+    def story_mode(self) -> bool:
+        return str(self.get("content.style", "essay")) == "story"
+
+    @property
+    def active_categories(self) -> dict[str, Any]:
+        return self.story_categories if self.story_mode else self.categories
+
+    @property
+    def active_seeds(self) -> list[dict[str, Any]]:
+        return self.story_seeds if self.story_mode else self.seeds
+
+    def seed(self, seed_id: str | None) -> dict[str, Any] | None:
+        """방식을 바꾼 뒤에도 예전 콘텐츠의 시드를 찾을 수 있게 두 은행을 모두 본다."""
+        return next((s for s in [*self.seeds, *self.story_seeds] if s["id"] == seed_id), None) if seed_id else None
+
     @property
     def media_provider(self) -> str:
         return env("ISSUEFLOW_MEDIA_HOST") or str(self.get("media_host.provider", "local"))
@@ -87,7 +106,7 @@ class Settings:
         return bool(self.get("gemini.enabled", True)) and bool(self.gemini_key)
 
     def category(self, key: str) -> dict[str, Any]:
-        return self.categories.get(key, {})
+        return self.categories.get(key) or self.story_categories.get(key, {})
 
 
 def load_settings() -> Settings:
@@ -95,6 +114,7 @@ def load_settings() -> Settings:
     data_dir = Path(env("ISSUEFLOW_DATA_DIR") or (ROOT / raw.get("paths", {}).get("data_dir", "data")))
     output_dir = Path(env("ISSUEFLOW_OUTPUT_DIR") or (ROOT / raw.get("paths", {}).get("output_dir", "output")))
     reports_dir = Path(env("ISSUEFLOW_REPORTS_DIR") or (ROOT / raw.get("paths", {}).get("reports_dir", "reports")))
+    story = load_yaml("story_bank.yaml")
     s = Settings(
         raw=raw,
         categories=load_yaml("categories.yaml").get("categories", {}),
@@ -105,6 +125,8 @@ def load_settings() -> Settings:
         data_dir=data_dir,
         output_dir=output_dir,
         reports_dir=reports_dir,
+        story_categories=story.get("categories", {}),
+        story_seeds=story.get("seeds", []),
     )
     _guard_cost(s)
     return s

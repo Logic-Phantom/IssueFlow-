@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 
 from app.config import Settings
-from app.schemas import CheckResult, ContentPackage, Fact, Report
+from app.content import story as storymod
+from app.schemas import CheckResult, ContentPackage, Fact, PostFormat, Report
 
 NUM_RE = re.compile(r"\d[\d,\.]*")
 SENT_SPLIT = re.compile(r"(?<=[\.\?\!다요])\s+|\n+")
@@ -17,7 +18,10 @@ NAMED_RE = re.compile(r"[가-힣]{2,4}\s?(씨|회장|대표|의원|장관|사장
 
 
 def all_text(pkg: ContentPackage) -> str:
-    parts = [pkg.text, pkg.draft.title, *pkg.draft.poll]  # 투표 선택지도 같은 정책 검사를 받는다
+    d = pkg.draft
+    parts = [pkg.text, d.title, *d.poll]  # 투표 선택지도 같은 정책 검사를 받는다
+    if d.story:  # 사진 속 대화와, 길이 때문에 본문에서 빠진 문장까지 검사한다
+        parts += [*storymod.words(d.story), d.hook, d.problem, *d.perspectives, d.claim, d.core, d.question, *d.keywords]
     for s in pkg.slides:
         parts += [s.title, s.body, s.emphasis, s.left_label, s.left, s.right_label, s.right]
     return "\n".join(p for p in parts if p)
@@ -96,6 +100,12 @@ def check_policy(settings: Settings, pkg: ContentPackage) -> Report:
     checks.append(CheckResult(name="AI 생성 표시", passed=(pkg.made_with_ai or not need_label),
                               detail="AI 작성 콘텐츠인데 is_made_with_ai 누락" if need_label and not pkg.made_with_ai else
                               f"writer={pkg.writer}, is_made_with_ai={pkg.made_with_ai}"))
+
+    if pkg.draft.story:
+        # 지어낸 대화를 진짜 캡처처럼 내보내지 않는다. 이미지에는 design/story.py가 같은 문구를 그려 넣는다
+        lab = storymod.label(settings)
+        shown = bool(lab) and (pkg.format != PostFormat.TEXT or lab in pkg.text)
+        checks.append(CheckResult(name="지어낸 대화 표시", passed=shown, detail=lab if shown else "story.label 표시 없음"))
 
     long_quotes = [q for line in text.splitlines() for q in re.findall(r"[\"“]([^\"”]{60,}?)[\"”]", line)]
     checks.append(CheckResult(name="긴 인용(저작권)", passed=not long_quotes, severity="warn",

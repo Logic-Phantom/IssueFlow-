@@ -5,6 +5,7 @@
   기존 주제와 같은 결의 질문형 주제를 만든다 (source="trend"). 쓸 만한 트렌드 주제가 있으면 그중 최고점을 고른다.
 - Gemini가 없으면 시드 중 지금 뉴스에 나오는 키워드와 겹치는 것에 가산점(seed_trend_boost)을 준다.
 - 시드는 최근 seed_reuse_window 개 안에서만 재사용을 막는다 (시드 수보다 작게 두어 고갈 방지).
+- 사연형(content.style: story)은 뉴스를 보지 않는다. story_bank.yaml의 시드와 Gemini 사연 제안(story.gemini_ideas)이 점수로 겨룬다.
 
 topic_score = Σ(항목 × topics.weights) - duplicate_penalty - policy_risk_penalty  (비중은 config/settings.yaml)
 편이 갈리는 주제만: discussion이 topics.min_discussion(Gemini 주제는 min_discussion_gemini)보다 낮은 후보는 다른 후보가 없을 때만 고른다.
@@ -50,7 +51,7 @@ def _jitter(run_date: str, key: str) -> float:
 def seed_candidates(settings: Settings) -> list[TopicCandidate]:
     out = []
     ecos_on = bool(settings.get("research.ecos.enabled", True))
-    for s in settings.seeds:
+    for s in settings.active_seeds:
         sc = s.get("scores", {}) or {}
         out.append(TopicCandidate(
             seed_id=s["id"], category=s["category"], topic=s["topic"], title=s["title"],
@@ -63,7 +64,7 @@ def seed_candidates(settings: Settings) -> list[TopicCandidate]:
 
 def gemini_candidates(settings: Settings, gemini: GeminiClient, category: str, recent_titles: list[str], count: int = 3) -> list[TopicCandidate]:
     cat = settings.category(category)
-    prompt = settings.prompts["topic_ideas"].format(
+    prompt = settings.prompts["story_topics" if settings.story_mode else "topic_ideas"].format(
         category_name=cat.get("name", category), subtopics=", ".join(cat.get("topics", [])),
         recent_titles="\n".join(f"- {t}" for t in recent_titles[:30]) or "- (없음)", count=count)
     data = gemini.generate_json(prompt)
@@ -82,7 +83,7 @@ def gemini_candidates(settings: Settings, gemini: GeminiClient, category: str, r
 
 
 def category_weights(settings: Settings) -> dict[str, float]:
-    return {k: float(c.get("weight", 1)) for k, c in settings.categories.items()}
+    return {k: float(c.get("weight", 1)) for k, c in settings.active_categories.items()}
 
 
 def _top_trends(settings: Settings, report: TrendReport) -> list[CategoryTrend]:
@@ -160,7 +161,7 @@ def score_candidates(settings: Settings, db: Database, cands: list[TopicCandidat
     recent = recent_posts(db, window)
     reuse = int(tcfg.get("seed_reuse_window", window))
     used_seeds = {r["seed_id"] for r in recent[:reuse] if r.get("seed_id")}
-    max_w = max((c.get("weight", 1) for c in settings.categories.values()), default=1) or 1
+    max_w = max((c.get("weight", 1) for c in settings.active_categories.values()), default=1) or 1
     adj = category_adjustments(db)
     last_cats = [r["category"] for r in recent[:streak_max]]
     streak_cat = last_cats[0] if len(last_cats) == streak_max and len(set(last_cats)) == 1 else None
@@ -217,11 +218,13 @@ def select_topic(settings: Settings, db: Database, run_date: str, gemini: Gemini
             log.warning("트렌드 주제 생략 → 시드: %s", exc)
     fresh_bank = [c for c in score_candidates(settings, db, list(cands), run_date) if c.duplicate_penalty < 1.0]
     # 시드가 부족하거나 다양성을 위해 Gemini 아이디어를 보탠다 (무료 한도 안에서만, 트렌드 주제가 없을 때)
-    if gemini is not None and use_gemini_ideas and gemini.available and not got_trend and len(fresh_bank) < 8:
+    ideas = int(settings.get("story.gemini_ideas", 4)) if settings.story_mode else 3
+    if (gemini is not None and use_gemini_ideas and gemini.available and not got_trend and ideas
+            and (settings.story_mode or len(fresh_bank) < 8)):
         recent = recent_posts(db, 30)
         cat = _least_recent_category(settings, recent)
         try:
-            cands += gemini_candidates(settings, gemini, cat, [r["title"] for r in recent])
+            cands += gemini_candidates(settings, gemini, cat, [r["title"] for r in recent], count=ideas)
         except (GeminiError, QuotaExceeded) as exc:
             log.warning("Gemini 주제 아이디어 생략: %s", exc)
     scored = score_candidates(settings, db, cands, run_date)
@@ -244,11 +247,11 @@ def select_topic(settings: Settings, db: Database, run_date: str, gemini: Gemini
 def _least_recent_category(settings: Settings, recent: list[dict]) -> str:
     order = [r["category"] for r in recent]
     best, best_pos = None, -1
-    for key in settings.categories:
+    for key in settings.active_categories:
         pos = order.index(key) if key in order else 10_000
         if pos > best_pos:
             best, best_pos = key, pos
-    return best or next(iter(settings.categories))
+    return best or next(iter(settings.active_categories))
 
 
 def save_candidates(db: Database, run_date: str, scored: list[TopicCandidate], chosen: TopicCandidate) -> int:
